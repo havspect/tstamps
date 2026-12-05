@@ -153,16 +153,7 @@ func (s *Server) listEntries(ctx context.Context, in *entryListInput) (*entryLis
 	}
 
 	if in.From == "" && in.To == "" {
-		loc, err := time.LoadLocation(tz)
-		if err != nil {
-			loc = time.UTC
-		}
-		local := now.In(loc)
-		monday := time.Date(local.Year(), local.Month(), local.Day()-((int(local.Weekday())+6)%7), 0, 0, 0, 0, loc)
-		y, m, d := monday.Date()
-		ny, nm, nd := monday.AddDate(0, 0, 7).Date()
-		f := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
-		t := time.Date(ny, nm, nd, 0, 0, 0, 0, time.UTC)
+		f, t := entry.CurrentWeek(now, tz)
 		filter.From = &f
 		filter.To = &t
 	} else {

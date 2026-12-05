@@ -57,13 +57,13 @@ func setupTestServer(t *testing.T) (http.Handler, *Dependencies) {
 	planSvc := plan.NewService(gormrepo.NewPlanRepository(db), uow, auditSvc, reportSvc, policy, clk)
 	onboardingSvc := onboarding.NewService(onboardingRepo)
 
-	mcpHandler := mcpserver.NewHandler(mcpserver.Config{
-		UserService:    userSvc,
-		ProjectService: projectSvc,
-		TeamService:    teamSvc,
-		EntryService:   entrySvc,
-		ReportService:  reportSvc,
-		PlanService:    planSvc,
+	mcpHandler := mcpserver.NewHandler(mcpserver.Services{
+		Users:    userSvc,
+		Projects: projectSvc,
+		Teams:    teamSvc,
+		Entries:  entrySvc,
+		Reports:  reportSvc,
+		Plans:    planSvc,
 	})
 
 	deps := &Dependencies{

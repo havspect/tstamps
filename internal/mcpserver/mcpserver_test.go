@@ -11,157 +11,178 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/havspect/tstamps/internal/entry"
+	"github.com/havspect/tstamps/internal/apitypes"
 	"github.com/havspect/tstamps/internal/plan"
-	"github.com/havspect/tstamps/internal/project"
-	"github.com/havspect/tstamps/internal/report"
-	"github.com/havspect/tstamps/internal/team"
 	"github.com/havspect/tstamps/internal/user"
 )
 
-type mockUserService struct {
-	profile    *user.Profile
-	profileErr error
-	users      []user.User
-	usersErr   error
+// fakeAPI is the tool port filled by hand; each method records what the tool
+// passed and answers with the field the test set.
+type fakeAPI struct {
+	me        *apitypes.Me
+	projects  []apitypes.Project
+	all       bool
+	teams     []apitypes.Team
+	users     []apitypes.User
+	entries   []apitypes.Entry
+	entryQ    apitypes.EntryQuery
+	report    *apitypes.Report
+	reportQ   apitypes.ReportQuery
+	board     *apitypes.PlanBoard
+	planQ     apitypes.PlanQuery
+	cell      *apitypes.PlanCell
+	cellIn    apitypes.PlanCellInput
+	seed      *apitypes.PlanSummary
+	seedIn    apitypes.SeedPlanInput
+	repeat    *apitypes.PlanSummary
+	repeatIn  apitypes.RepeatPlanInput
+	started   *apitypes.Entry
+	startID   uint
+	startTZ   string
+	startNote string
+	stopped   *apitypes.Entry
+	stopNote  string
+	created   *apitypes.Entry
+	createIn  apitypes.EntryInput
+	patched   *apitypes.Entry
+	patchID   uint
+	patchIn   apitypes.EntryPatch
+	deleted   uint
+	err       error
 }
 
-func (m *mockUserService) GetProfile(ctx context.Context) (*user.Profile, error) {
-	return m.profile, m.profileErr
-}
-
-func (m *mockUserService) ListUsers(ctx context.Context) ([]user.User, error) {
-	return m.users, m.usersErr
-}
-
-type mockProjectService struct {
-	projects        []project.Project
-	err             error
-	lastAllProjects bool
-}
-
-func (m *mockProjectService) ListProjects(ctx context.Context, includeArchived bool) ([]project.Project, error) {
-	m.lastAllProjects = includeArchived
-	return m.projects, m.err
-}
-
-type mockTeamService struct {
-	teams []team.TeamWithMembers
-	err   error
-}
-
-func (m *mockTeamService) ListTeams(ctx context.Context, includeArchived bool) ([]team.TeamWithMembers, error) {
-	return m.teams, m.err
-}
-
-type mockEntryService struct {
-	entries       []entry.Entry
-	listErr       error
-	lastFilter    entry.ListFilter
-	startEntry    *entry.Entry
-	startErr      error
-	stopEntry     *entry.Entry
-	stopErr       error
-	logEntry      *entry.Entry
-	logErr        error
-	patchEntry    *entry.Entry
-	patchErr      error
-	deleteErr     error
-	lastDeletedID uint
-}
-
-func (m *mockEntryService) ListEntries(ctx context.Context, filter entry.ListFilter) ([]entry.Entry, error) {
-	m.lastFilter = filter
-	return m.entries, m.listErr
-}
-
-func (m *mockEntryService) StartTimer(ctx context.Context, projectID uint, tz, note string) (*entry.Entry, error) {
-	if m.startErr != nil {
-		return nil, m.startErr
+func (f *fakeAPI) Me() (*apitypes.Me, error) {
+	if f.err != nil {
+		return nil, f.err
 	}
-	if m.startEntry != nil {
-		return m.startEntry, nil
+	if f.me == nil {
+		return &apitypes.Me{}, nil
 	}
-	return &entry.Entry{ID: 1, ProjectID: projectID, Timezone: tz, Note: note}, nil
+	return f.me, nil
 }
 
-func (m *mockEntryService) StopTimer(ctx context.Context, note *string) (*entry.Entry, error) {
-	if m.stopErr != nil {
-		return nil, m.stopErr
+func (f *fakeAPI) ListProjects(all bool) ([]apitypes.Project, error) {
+	f.all = all
+	return f.projects, f.err
+}
+
+func (f *fakeAPI) ListTeams() ([]apitypes.Team, error) { return f.teams, f.err }
+func (f *fakeAPI) ListUsers() ([]apitypes.User, error) { return f.users, f.err }
+
+func (f *fakeAPI) ListEntries(q apitypes.EntryQuery) ([]apitypes.Entry, error) {
+	f.entryQ = q
+	return f.entries, f.err
+}
+
+func (f *fakeAPI) Report(q apitypes.ReportQuery) (*apitypes.Report, error) {
+	f.reportQ = q
+	if f.err != nil {
+		return nil, f.err
 	}
-	if m.stopEntry != nil {
-		return m.stopEntry, nil
+	if f.report == nil {
+		return &apitypes.Report{}, nil
 	}
-	n := ""
-	if note != nil {
-		n = *note
+	return f.report, nil
+}
+
+func (f *fakeAPI) Plan(q apitypes.PlanQuery) (*apitypes.PlanBoard, error) {
+	f.planQ = q
+	if f.err != nil {
+		return nil, f.err
 	}
-	now := time.Now()
-	return &entry.Entry{ID: 1, EndAt: &now, Note: n}, nil
-}
-
-func (m *mockEntryService) LogEntry(ctx context.Context, projectID uint, start, end time.Time, tz, note string) (*entry.Entry, error) {
-	if m.logErr != nil {
-		return nil, m.logErr
+	if f.board == nil {
+		return &apitypes.PlanBoard{}, nil
 	}
-	if m.logEntry != nil {
-		return m.logEntry, nil
+	return f.board, nil
+}
+
+func (f *fakeAPI) SetPlan(in apitypes.PlanCellInput) (*apitypes.PlanCell, error) {
+	f.cellIn = in
+	if f.err != nil {
+		return nil, f.err
 	}
-	return &entry.Entry{ID: 2, ProjectID: projectID, StartAt: start, EndAt: &end, Timezone: tz, Note: note}, nil
-}
-
-func (m *mockEntryService) PatchEntry(ctx context.Context, id uint, projectID *uint, start, end *time.Time, timezone *string, note *string) (*entry.Entry, error) {
-	if m.patchErr != nil {
-		return nil, m.patchErr
+	if f.cell == nil {
+		return &apitypes.PlanCell{}, nil
 	}
-	if m.patchEntry != nil {
-		return m.patchEntry, nil
+	return f.cell, nil
+}
+
+func (f *fakeAPI) SeedPlan(in apitypes.SeedPlanInput) (*apitypes.PlanSummary, error) {
+	f.seedIn = in
+	if f.err != nil {
+		return nil, f.err
 	}
-	return &entry.Entry{ID: id}, nil
+	if f.seed == nil {
+		return &apitypes.PlanSummary{}, nil
+	}
+	return f.seed, nil
 }
 
-func (m *mockEntryService) DeleteEntry(ctx context.Context, id uint) error {
-	m.lastDeletedID = id
-	return m.deleteErr
+func (f *fakeAPI) RepeatPlan(in apitypes.RepeatPlanInput) (*apitypes.PlanSummary, error) {
+	f.repeatIn = in
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.repeat == nil {
+		return &apitypes.PlanSummary{}, nil
+	}
+	return f.repeat, nil
 }
 
-type mockReportService struct {
-	report     *report.Report
-	err        error
-	lastFilter report.Filter
+func (f *fakeAPI) StartTimer(projectID uint, timezone, note string) (*apitypes.Entry, error) {
+	f.startID, f.startTZ, f.startNote = projectID, timezone, note
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.started == nil {
+		return &apitypes.Entry{ID: 1, ProjectID: projectID}, nil
+	}
+	return f.started, nil
 }
 
-func (m *mockReportService) GenerateReport(ctx context.Context, filter report.Filter) (*report.Report, error) {
-	m.lastFilter = filter
-	return m.report, m.err
+func (f *fakeAPI) StopTimer(note string) (*apitypes.Entry, error) {
+	f.stopNote = note
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.stopped == nil {
+		now := time.Now()
+		return &apitypes.Entry{ID: 1, EndAt: &now, Note: note}, nil
+	}
+	return f.stopped, nil
 }
 
-type mockPlanService struct {
-	repeatCalls int
-	repeatErr   error
+func (f *fakeAPI) CreateEntry(in apitypes.EntryInput) (*apitypes.Entry, error) {
+	f.createIn = in
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.created == nil {
+		return &apitypes.Entry{ID: 2, ProjectID: in.ProjectID}, nil
+	}
+	return f.created, nil
 }
 
-func (m *mockPlanService) List(ctx context.Context, filter plan.Filter) (*plan.Board, error) {
-	return &plan.Board{}, nil
+func (f *fakeAPI) PatchEntry(id uint, p apitypes.EntryPatch) (*apitypes.Entry, error) {
+	f.patchID, f.patchIn = id, p
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.patched == nil {
+		return &apitypes.Entry{ID: id}, nil
+	}
+	return f.patched, nil
 }
 
-func (m *mockPlanService) Set(ctx context.Context, userID, projectID uint, weekStart time.Time, hours int) (*plan.Plan, error) {
-	return &plan.Plan{}, nil
+func (f *fakeAPI) DeleteEntry(id uint) error {
+	f.deleted = id
+	return f.err
 }
 
-func (m *mockPlanService) Seed(ctx context.Context, in plan.SeedInput) (*plan.Summary, error) {
-	return &plan.Summary{}, nil
-}
-
-func (m *mockPlanService) Repeat(ctx context.Context, in plan.RepeatInput) (*plan.Summary, error) {
-	m.repeatCalls++
-	return &plan.Summary{}, m.repeatErr
-}
-
-func connectTestClient(t *testing.T, cfg Config) *sdk.ClientSession {
+func connectTestClient(t *testing.T, api API) *sdk.ClientSession {
 	t.Helper()
 	ctx := context.Background()
-	server := NewServer(cfg)
+	server := NewServer(api)
 	t1, t2 := sdk.NewInMemoryTransports()
 	ss, err := server.Connect(ctx, t1, nil)
 	if err != nil {
@@ -177,8 +198,33 @@ func connectTestClient(t *testing.T, cfg Config) *sdk.ClientSession {
 	return cs
 }
 
+// call runs one tool and fails the test when the protocol itself breaks, so
+// each test can inspect the answer or the tool error.
+func call(t *testing.T, cs *sdk.ClientSession, name string, args map[string]any) *sdk.CallToolResult {
+	t.Helper()
+	res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		t.Fatalf("CallTool %s: %v", name, err)
+	}
+	return res
+}
+
+// toolError returns the text of a failed tool call.
+func toolError(t *testing.T, res *sdk.CallToolResult) string {
+	t.Helper()
+	if !res.IsError {
+		t.Fatalf("expected a tool error, got %+v", res)
+	}
+	raw, _ := json.Marshal(res.Content[0])
+	var txt struct {
+		Text string `json:"text"`
+	}
+	_ = json.Unmarshal(raw, &txt)
+	return txt.Text
+}
+
 func TestToolsCatalogueAndAnnotations(t *testing.T) {
-	cs := connectTestClient(t, Config{})
+	cs := connectTestClient(t, nil)
 	res, err := cs.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
@@ -225,237 +271,278 @@ func TestToolsCatalogueAndAnnotations(t *testing.T) {
 	}
 }
 
+// A server without a backend must fail the call rather than answer with an
+// empty success: a missing adapter is a wiring bug, not an empty workspace.
+func TestNoBackendFailsEveryTool(t *testing.T) {
+	cs := connectTestClient(t, nil)
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"whoami", nil},
+		{"report", nil},
+		{"get_plan", nil},
+		{"delete_entry", map[string]any{"id": 1}},
+	} {
+		res := call(t, cs, tc.name, tc.args)
+		if text := toolError(t, res); !strings.Contains(text, "no backend") {
+			t.Errorf("%s: error %q does not say the backend is missing", tc.name, text)
+		}
+		if res.StructuredContent != nil {
+			t.Errorf("%s: a failed call carries no structured content, got %v", tc.name, res.StructuredContent)
+		}
+	}
+}
+
 func TestWhoami(t *testing.T) {
-	uSvc := &mockUserService{
-		profile: &user.Profile{
-			User: user.User{
-				ID:       42,
-				Email:    "ada@example.com",
-				Name:     "Ada",
-				Timezone: "Europe/London",
-				IsAdmin:  true,
-			},
-			LedTeamIDs: []uint{1, 2},
-		},
-	}
-	cs := connectTestClient(t, Config{UserService: uSvc})
+	api := &fakeAPI{me: &apitypes.Me{
+		ID: 42, Email: "ada@example.com", Name: "Ada",
+		Timezone: "Europe/London", IsAdmin: true,
+		Memberships: []apitypes.Membership{{TeamID: 1, Role: "lead"}},
+	}}
+	cs := connectTestClient(t, api)
 
-	res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "whoami"})
-	if err != nil {
-		t.Fatalf("CallTool whoami: %v", err)
+	res := call(t, cs, "whoami", nil)
+	if res.IsError {
+		t.Fatalf("whoami failed: %s", toolError(t, res))
 	}
-	if len(res.Content) == 0 {
-		t.Fatalf("expected content in result")
-	}
-
-	raw, _ := json.Marshal(res.Content[0])
-	var txt struct {
-		Text string `json:"text"`
-	}
-	_ = json.Unmarshal(raw, &txt)
-
-	var me Me
-	if err := json.Unmarshal([]byte(txt.Text), &me); err != nil {
-		t.Fatalf("unmarshal whoami: %v, raw text: %s", err, txt.Text)
+	var me apitypes.Me
+	body, _ := json.Marshal(res.StructuredContent)
+	if err := json.Unmarshal(body, &me); err != nil {
+		t.Fatalf("unmarshal whoami: %v, body: %s", err, body)
 	}
 	if me.ID != 42 || me.Email != "ada@example.com" || !me.IsAdmin {
 		t.Errorf("unexpected me: %+v", me)
 	}
-	if len(me.Memberships) != 2 {
-		t.Errorf("expected 2 memberships, got %d", len(me.Memberships))
+	if len(me.Memberships) != 1 || me.Memberships[0].Role != "lead" {
+		t.Errorf("unexpected memberships: %+v", me.Memberships)
 	}
 }
 
 func TestListProjects(t *testing.T) {
-	pSvc := &mockProjectService{
-		projects: []project.Project{
-			{ID: 10, TeamID: 1, Name: "Alpha", Color: "#ff0000"},
-		},
-	}
-	cs := connectTestClient(t, Config{ProjectService: pSvc})
+	api := &fakeAPI{projects: []apitypes.Project{{ID: 10, TeamID: 1, Name: "Alpha", Color: "#ff0000"}}}
+	cs := connectTestClient(t, api)
 
-	res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{
-		Name:      "list_projects",
-		Arguments: map[string]any{"all": true},
-	})
-	if err != nil {
-		t.Fatalf("CallTool list_projects: %v", err)
+	res := call(t, cs, "list_projects", map[string]any{"all": true})
+	if res.IsError {
+		t.Fatalf("list_projects failed: %s", toolError(t, res))
 	}
-	if !pSvc.lastAllProjects {
-		t.Errorf("expected includeArchived=true")
-	}
-	if len(res.Content) == 0 {
-		t.Fatalf("expected content")
+	if !api.all {
+		t.Errorf("expected include-archived to reach the backend")
 	}
 }
 
-func TestListTeams(t *testing.T) {
-	tSvc := &mockTeamService{
-		teams: []team.TeamWithMembers{
-			{Team: team.Team{ID: 1, Name: "Dev"}, Members: []team.Membership{{UserID: 5, Role: "lead"}}},
-		},
+func TestListTeamsAndUsers(t *testing.T) {
+	api := &fakeAPI{
+		teams: []apitypes.Team{{
+			ID: 1, Name: "Dev",
+			Members: []apitypes.TeamMember{{UserID: 5, Role: "lead"}},
+		}},
+		users: []apitypes.User{{ID: 1, Email: "user@example.com", Name: "User 1", Active: true}},
 	}
-	cs := connectTestClient(t, Config{TeamService: tSvc})
+	cs := connectTestClient(t, api)
 
-	res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "list_teams"})
-	if err != nil {
-		t.Fatalf("CallTool list_teams: %v", err)
+	if res := call(t, cs, "list_teams", nil); res.IsError {
+		t.Fatalf("list_teams failed: %s", toolError(t, res))
 	}
-	if len(res.Content) == 0 {
-		t.Fatalf("expected content")
+	res := call(t, cs, "list_users", nil)
+	if res.IsError {
+		t.Fatalf("list_users failed: %s", toolError(t, res))
 	}
-}
-
-func TestListUsers(t *testing.T) {
-	uSvc := &mockUserService{
-		users: []user.User{
-			{ID: 1, Email: "user@example.com", Name: "User 1", Active: true},
-		},
+	var users []apitypes.User
+	body, _ := json.Marshal(res.StructuredContent)
+	if err := json.Unmarshal(body, &users); err != nil {
+		t.Fatalf("unmarshal users: %v", err)
 	}
-	cs := connectTestClient(t, Config{UserService: uSvc})
-
-	res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "list_users"})
-	if err != nil {
-		t.Fatalf("CallTool list_users: %v", err)
-	}
-	if len(res.Content) == 0 {
-		t.Fatalf("expected content")
+	if len(users) != 1 || users[0].Email != "user@example.com" {
+		t.Errorf("unexpected users: %+v", users)
 	}
 }
 
 func TestEntryOperations(t *testing.T) {
-	eSvc := &mockEntryService{}
-	uSvc := &mockUserService{
-		profile: &user.Profile{
-			User: user.User{ID: 1, Timezone: "America/New_York"},
-		},
-	}
-	cs := connectTestClient(t, Config{EntryService: eSvc, UserService: uSvc})
+	api := &fakeAPI{}
+	cs := connectTestClient(t, api)
 
-	// 1. start_timer
-	res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{
-		Name:      "start_timer",
-		Arguments: map[string]any{"project_id": 5, "note": "working"},
-	})
-	if err != nil {
-		t.Fatalf("start_timer: %v", err)
+	if res := call(t, cs, "start_timer", map[string]any{"project_id": 5, "note": "working"}); res.IsError {
+		t.Fatalf("start_timer failed: %s", toolError(t, res))
 	}
-	if len(res.Content) == 0 {
-		t.Fatalf("start_timer expected content")
+	if api.startID != 5 || api.startNote != "working" || api.startTZ != "" {
+		t.Errorf("start_timer got project=%d tz=%q note=%q", api.startID, api.startTZ, api.startNote)
 	}
 
-	// 2. stop_timer
-	res, err = cs.CallTool(context.Background(), &sdk.CallToolParams{
-		Name:      "stop_timer",
-		Arguments: map[string]any{"note": "done"},
-	})
-	if err != nil {
-		t.Fatalf("stop_timer: %v", err)
+	if res := call(t, cs, "stop_timer", map[string]any{"note": "done"}); res.IsError {
+		t.Fatalf("stop_timer failed: %s", toolError(t, res))
+	}
+	if api.stopNote != "done" {
+		t.Errorf("stop_timer note=%q, want done", api.stopNote)
 	}
 
-	// 3. add_entry
 	start := time.Now().Add(-time.Hour).Format(time.RFC3339)
 	end := time.Now().Format(time.RFC3339)
-	res, err = cs.CallTool(context.Background(), &sdk.CallToolParams{
-		Name:      "add_entry",
-		Arguments: map[string]any{"project_id": 5, "start_at": start, "end_at": end, "note": "test entry"},
-	})
-	if err != nil {
-		t.Fatalf("add_entry: %v", err)
+	if res := call(t, cs, "add_entry", map[string]any{
+		"project_id": 5, "start_at": start, "end_at": end, "note": "test entry",
+	}); res.IsError {
+		t.Fatalf("add_entry failed: %s", toolError(t, res))
+	}
+	if api.createIn.ProjectID != 5 || api.createIn.Note != "test entry" {
+		t.Errorf("add_entry got %+v", api.createIn)
 	}
 
-	// 4. update_entry
-	note := "updated"
-	res, err = cs.CallTool(context.Background(), &sdk.CallToolParams{
-		Name:      "update_entry",
-		Arguments: map[string]any{"id": 10, "note": note},
-	})
-	if err != nil {
-		t.Fatalf("update_entry: %v", err)
+	if res := call(t, cs, "update_entry", map[string]any{"id": 10, "note": "updated"}); res.IsError {
+		t.Fatalf("update_entry failed: %s", toolError(t, res))
+	}
+	if api.patchID != 10 || api.patchIn.Note == nil || *api.patchIn.Note != "updated" {
+		t.Errorf("update_entry got id=%d patch=%+v", api.patchID, api.patchIn)
 	}
 
-	// 5. delete_entry
-	res, err = cs.CallTool(context.Background(), &sdk.CallToolParams{
-		Name:      "delete_entry",
-		Arguments: map[string]any{"id": 10},
-	})
-	if err != nil {
-		t.Fatalf("delete_entry: %v", err)
+	if res := call(t, cs, "delete_entry", map[string]any{"id": 10}); res.IsError {
+		t.Fatalf("delete_entry failed: %s", toolError(t, res))
 	}
-	if eSvc.lastDeletedID != 10 {
-		t.Errorf("delete_entry ID=%d, want 10", eSvc.lastDeletedID)
+	if api.deleted != 10 {
+		t.Errorf("delete_entry ID=%d, want 10", api.deleted)
 	}
 
-	// 6. list_entries
-	res, err = cs.CallTool(context.Background(), &sdk.CallToolParams{
-		Name:      "list_entries",
-		Arguments: map[string]any{"from": "2026-10-01", "to": "2026-10-07", "project_id": 5},
-	})
-	if err != nil {
-		t.Fatalf("list_entries: %v", err)
+	if res := call(t, cs, "list_entries", map[string]any{
+		"from": "2026-10-01", "to": "2026-10-07", "project_id": 5,
+	}); res.IsError {
+		t.Fatalf("list_entries failed: %s", toolError(t, res))
 	}
-	if eSvc.lastFilter.ProjectID != 5 {
-		t.Errorf("list_entries filter project ID=%d, want 5", eSvc.lastFilter.ProjectID)
+	if api.entryQ.ProjectID != 5 || api.entryQ.From != "2026-10-01" || api.entryQ.To != "2026-10-07" {
+		t.Errorf("list_entries query = %+v", api.entryQ)
+	}
+}
+
+// A listing without dates leaves them empty and the backend defaults the week:
+// the tool must not invent a range of its own.
+func TestListEntriesWithoutDatesAsksForTheDefaultWeek(t *testing.T) {
+	api := &fakeAPI{}
+	cs := connectTestClient(t, api)
+
+	if res := call(t, cs, "list_entries", nil); res.IsError {
+		t.Fatalf("list_entries failed: %s", toolError(t, res))
+	}
+	if api.entryQ.From != "" || api.entryQ.To != "" {
+		t.Errorf("list_entries invented a range: %+v", api.entryQ)
 	}
 }
 
 func TestReportTool(t *testing.T) {
-	rSvc := &mockReportService{
-		report: &report.Report{
-			Rows: []report.Row{
-				{Bucket: "2026-W42", UserID: 1, User: "Ada", Seconds: 3600},
-			},
-			TotalSeconds: 3600,
-		},
-	}
-	cs := connectTestClient(t, Config{ReportService: rSvc})
+	api := &fakeAPI{report: &apitypes.Report{
+		Rows:         []apitypes.ReportRow{{Bucket: "2026-W42", UserID: 1, User: "Ada", Seconds: 3600}},
+		TotalSeconds: 3600,
+	}}
+	cs := connectTestClient(t, api)
 
-	res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{
-		Name:      "report",
-		Arguments: map[string]any{"from": "2026-10-01", "to": "2026-10-07", "by": "week"},
+	res := call(t, cs, "report", map[string]any{"from": "2026-10-01", "to": "2026-10-07", "by": "day"})
+	if res.IsError {
+		t.Fatalf("report failed: %s", toolError(t, res))
+	}
+	if api.reportQ.By != "day" || api.reportQ.From != "2026-10-01" || api.reportQ.To != "2026-10-07" {
+		t.Errorf("report query = %+v", api.reportQ)
+	}
+	var body apitypes.Report
+	raw, _ := json.Marshal(res.StructuredContent)
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatalf("unmarshal report: %v", err)
+	}
+	if body.TotalSeconds != 3600 {
+		t.Errorf("report total = %d, want 3600", body.TotalSeconds)
+	}
+}
+
+// The plan tools answer from the backend, not from a missing adapter: the four
+// of them pass their arguments through and return what came back.
+func TestPlanTools(t *testing.T) {
+	api := &fakeAPI{
+		board: &apitypes.PlanBoard{
+			Weeks:  []string{"2026-12-07"},
+			People: []apitypes.PlanPerson{{UserID: 7, User: "Ada", WeeklyHours: 40}},
+			Cells:  []apitypes.PlanCell{{UserID: 7, ProjectID: 3, Project: "Timeline", WeekStart: "2026-12-07", Hours: 20}},
+		},
+		cell:   &apitypes.PlanCell{UserID: 7, ProjectID: 3, WeekStart: "2026-12-07", Hours: 20},
+		seed:   &apitypes.PlanSummary{Filled: 2, Skipped: 1},
+		repeat: &apitypes.PlanSummary{Filled: 3},
+	}
+	cs := connectTestClient(t, api)
+
+	res := call(t, cs, "get_plan", map[string]any{
+		"from": "2026-12-01", "to": "2027-01-01", "team_id": 2, "user_id": 7,
 	})
-	if err != nil {
-		t.Fatalf("report: %v", err)
+	if res.IsError {
+		t.Fatalf("get_plan failed: %s", toolError(t, res))
 	}
-	if rSvc.lastFilter.By != "week" {
-		t.Errorf("report filter by=%s, want week", rSvc.lastFilter.By)
+	if api.planQ.From != "2026-12-01" || api.planQ.To != "2027-01-01" || api.planQ.TeamID != 2 || api.planQ.UserID != 7 {
+		t.Errorf("get_plan query = %+v", api.planQ)
 	}
-	if len(res.Content) == 0 {
-		t.Fatalf("report expected content")
+	var board apitypes.PlanBoard
+	raw, _ := json.Marshal(res.StructuredContent)
+	if err := json.Unmarshal(raw, &board); err != nil {
+		t.Fatalf("unmarshal board: %v", err)
+	}
+	if len(board.Cells) != 1 || board.Cells[0].Hours != 20 {
+		t.Errorf("get_plan board = %+v", board)
+	}
+
+	if res := call(t, cs, "set_plan", map[string]any{
+		"user_id": 7, "project_id": 3, "week_start": "2026-12-09", "hours": 20,
+	}); res.IsError {
+		t.Fatalf("set_plan failed: %s", toolError(t, res))
+	}
+	if api.cellIn.WeekStart != "2026-12-09" || api.cellIn.Hours != 20 {
+		t.Errorf("set_plan input = %+v", api.cellIn)
+	}
+
+	if res := call(t, cs, "seed_plan", map[string]any{
+		"from_month": "2026-11", "into_month": "2026-12", "dry_run": true,
+	}); res.IsError {
+		t.Fatalf("seed_plan failed: %s", toolError(t, res))
+	}
+	if api.seedIn.FromMonth != "2026-11" || !api.seedIn.DryRun {
+		t.Errorf("seed_plan input = %+v", api.seedIn)
+	}
+
+	if res := call(t, cs, "repeat_plan", map[string]any{
+		"week_start": "2026-12-07", "weeks": 4,
+	}); res.IsError {
+		t.Fatalf("repeat_plan failed: %s", toolError(t, res))
+	}
+	if api.repeatIn.Weeks != 4 || api.repeatIn.WeekStart != "2026-12-07" {
+		t.Errorf("repeat_plan input = %+v", api.repeatIn)
+	}
+}
+
+func TestGetPlanDefaultsToNextMonth(t *testing.T) {
+	api := &fakeAPI{}
+	cs := connectTestClient(t, api)
+
+	if res := call(t, cs, "get_plan", nil); res.IsError {
+		t.Fatalf("get_plan failed: %s", toolError(t, res))
+	}
+	now := time.Now().UTC()
+	wantFrom := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.UTC).Format(dateLayout)
+	wantTo := time.Date(now.Year(), now.Month()+2, 1, 0, 0, 0, 0, time.UTC).Format(dateLayout)
+	if api.planQ.From != wantFrom || api.planQ.To != wantTo {
+		t.Errorf("get_plan query = %+v, want %s to %s", api.planQ, wantFrom, wantTo)
 	}
 }
 
 func TestRepeatPlanRejectsWeekBounds(t *testing.T) {
-	pSvc := &mockPlanService{}
-	cs := connectTestClient(t, Config{PlanService: pSvc})
+	api := &fakeAPI{}
+	cs := connectTestClient(t, api)
 
 	for _, weeks := range []int{0, plan.MaxRepeatWeeks + 1} {
-		res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{
-			Name:      "repeat_plan",
-			Arguments: map[string]any{"week_start": "2026-11-02", "weeks": weeks},
-		})
-		if err != nil {
-			t.Fatalf("%d weeks: %v", weeks, err)
-		}
-		if !res.IsError {
-			t.Fatalf("%d weeks: expected a tool error, got %+v", weeks, res)
-		}
-		raw, _ := json.Marshal(res.Content[0])
-		var txt struct {
-			Text string `json:"text"`
-		}
-		_ = json.Unmarshal(raw, &txt)
-		if !strings.Contains(txt.Text, "weeks must be between 1 and 52") {
-			t.Errorf("%d weeks: text = %q", weeks, txt.Text)
+		res := call(t, cs, "repeat_plan", map[string]any{"week_start": "2026-11-02", "weeks": weeks})
+		if text := toolError(t, res); !strings.Contains(text, "weeks must be between 1 and 52") {
+			t.Errorf("%d weeks: text = %q", weeks, text)
 		}
 	}
-	if pSvc.repeatCalls != 0 {
-		t.Errorf("service called %d times for rejected bounds", pSvc.repeatCalls)
+	if api.repeatIn.Weeks != 0 {
+		t.Errorf("rejected bounds still reached the backend: %+v", api.repeatIn)
 	}
 }
 
 func TestNewHandler(t *testing.T) {
-	handler := NewHandler(Config{})
+	handler := NewHandler(Services{})
 	if handler == nil {
 		t.Fatalf("expected non-nil handler")
 	}
@@ -463,8 +550,44 @@ func TestNewHandler(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/mcp", nil)
 	handler.ServeHTTP(rec, req)
-	// Streamable HTTP handler answers or requires session
+	// Streamable HTTP handler answers or requires a session
 	if rec.Code == 0 {
 		t.Errorf("handler did not write response")
+	}
+}
+
+// The HTTP transport answers the plan tools from the workspace services: the
+// request-scoped adapter must see the same catalogue and the same answers.
+func TestHandlerServesPlanTools(t *testing.T) {
+	week := time.Date(2030, 1, 7, 0, 0, 0, 0, time.UTC)
+	users := &mockUsers{profile: &user.Profile{User: user.User{ID: 1, Email: "ada@example.com", Timezone: "UTC"}}}
+	plans := &mockPlans{board: &plan.Board{
+		Weeks: []time.Time{week},
+		Cells: []plan.Cell{{UserID: 1, ProjectID: 3, Project: "Timeline", WeekStart: week, Hours: 8}},
+	}}
+
+	srv := httptest.NewServer(NewHandler(Services{Users: users, Plans: plans}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cs, err := sdk.NewClient(&sdk.Implementation{Name: "test-client", Version: "1.0"}, nil).
+		Connect(ctx, &sdk.StreamableClientTransport{Endpoint: srv.URL}, nil)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = cs.Close() })
+
+	res := call(t, cs, "get_plan", map[string]any{"from": "2030-01-01", "to": "2030-02-01"})
+	if res.IsError {
+		t.Fatalf("get_plan failed: %s", toolError(t, res))
+	}
+	var board apitypes.PlanBoard
+	raw, _ := json.Marshal(res.StructuredContent)
+	if err := json.Unmarshal(raw, &board); err != nil {
+		t.Fatalf("unmarshal board: %v", err)
+	}
+	if len(board.Cells) != 1 || board.Cells[0].Hours != 8 || board.Cells[0].Project != "Timeline" {
+		t.Errorf("board = %+v, want the planned cell", board)
 	}
 }

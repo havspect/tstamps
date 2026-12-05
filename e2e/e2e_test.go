@@ -132,6 +132,64 @@ func TestEndToEnd(t *testing.T) {
 	if !strings.Contains(string(body), `"total_seconds":9000`) {
 		t.Fatalf("mcp report = %s, want 9000 seconds", body)
 	}
+
+	// The stdio server answers the plan tools from the same API: before, they
+	// returned an empty board because the adapter had no plan service.
+	var me struct {
+		ID uint `json:"id"`
+	}
+	mcpTool(t, ctx, cs, "whoami", nil, &me)
+	if me.ID == 0 {
+		t.Fatalf("mcp whoami returned no user")
+	}
+	var projects []struct {
+		ID uint `json:"id"`
+	}
+	mcpTool(t, ctx, cs, "list_projects", nil, &projects)
+	if len(projects) == 0 {
+		t.Fatalf("no project to plan against")
+	}
+	planned := thisMonday.AddDate(0, 0, 28)
+	mcpTool(t, ctx, cs, "set_plan", map[string]any{
+		"user_id": member.ID, "project_id": projects[0].ID,
+		"week_start": planned.Format("2006-01-02"), "hours": 8,
+	}, nil)
+	var board struct {
+		Cells []struct {
+			UserID    uint   `json:"user_id"`
+			ProjectID uint   `json:"project_id"`
+			WeekStart string `json:"week_start"`
+			Hours     int    `json:"hours"`
+		} `json:"cells"`
+	}
+	mcpTool(t, ctx, cs, "get_plan", map[string]any{
+		"from": planned.Format("2006-01-02"),
+		"to":   planned.AddDate(0, 0, 7).Format("2006-01-02"),
+	}, &board)
+	if len(board.Cells) != 1 || board.Cells[0].Hours != 8 || board.Cells[0].UserID != member.ID {
+		t.Fatalf("mcp get_plan = %+v, want the 8 planned hours", board.Cells)
+	}
+}
+
+// mcpTool calls one tool over the MCP session and decodes its structured
+// content into out, when out is not nil.
+func mcpTool(t *testing.T, ctx context.Context, cs *sdk.ClientSession, name string, args map[string]any, out any) {
+	t.Helper()
+	res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		t.Fatalf("mcp %s: %v", name, err)
+	}
+	if res.IsError {
+		raw, _ := json.Marshal(res.Content)
+		t.Fatalf("mcp %s failed: %s", name, raw)
+	}
+	if out == nil {
+		return
+	}
+	raw, _ := json.Marshal(res.StructuredContent)
+	if err := json.Unmarshal(raw, out); err != nil {
+		t.Fatalf("mcp %s: %v (%s)", name, err, raw)
+	}
 }
 
 // build compiles one command into dir and returns its path.

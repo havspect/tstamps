@@ -5,7 +5,7 @@ Tstamps supports two MCP connection modes over the same tool registry:
 1. **Remote MCP (Streamable HTTP)** at `https://time.example.com/w/<slug>/mcp`, authenticated via the workspace's built-in **OAuth 2.1** authorization server (discovery, dynamic client registration, and PKCE `S256`).
 2. **Local stdio MCP (`tstamps mcp`)**, which uses the same config file and token as the CLI and talks to the HTTP API without opening the database.
 
-Use either mode when an agent should start, stop, correct or read entries with the permissions of the user who authorized it. The shipped agent skill wraps this setup for Amp, Claude, Codex, Langdock and OpenCode: see [Agents](./agents/index.md).
+Use either mode when an agent should start, stop, correct or read entries with the permissions of the user who authorized it. Both modes serve the same tools with the same answers; only the transport and the credential differ. The shipped agent skill wraps this setup for Amp, Claude, Codex, Langdock and OpenCode: see [Agents](./agents/index.md).
 
 ## Connect over Remote MCP (OAuth 2.1)
 

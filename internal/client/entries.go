@@ -4,64 +4,26 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"time"
+
+	"github.com/havspect/tstamps/internal/apitypes"
 )
 
 // Entry is one stretch of work; EndAt is nil while it runs.
-type Entry struct {
-	ID        uint       `json:"id"`
-	UserID    uint       `json:"user_id"`
-	ProjectID uint       `json:"project_id"`
-	StartAt   time.Time  `json:"start_at"`
-	EndAt     *time.Time `json:"end_at"`
-	Timezone  string     `json:"timezone"`
-	Note      string     `json:"note"`
-	DeletedAt *time.Time `json:"deleted_at,omitempty"`
-}
+type Entry = apitypes.Entry
 
 // EntryQuery narrows a listing. Empty dates default to the caller's ISO week.
-type EntryQuery struct {
-	From           string
-	To             string
-	UserID         uint
-	ProjectID      uint
-	IncludeDeleted bool
-}
-
-func (q EntryQuery) values() url.Values {
-	v := url.Values{}
-	setString(v, "from", q.From)
-	setString(v, "to", q.To)
-	setUint(v, "user_id", q.UserID)
-	setUint(v, "project_id", q.ProjectID)
-	if q.IncludeDeleted {
-		v.Set("include_deleted", "true")
-	}
-	return v
-}
+type EntryQuery = apitypes.EntryQuery
 
 // EntryInput is the body that creates a finished entry.
-type EntryInput struct {
-	ProjectID uint      `json:"project_id"`
-	StartAt   time.Time `json:"start_at"`
-	EndAt     time.Time `json:"end_at"`
-	Timezone  string    `json:"timezone"`
-	Note      string    `json:"note,omitempty"`
-}
+type EntryInput = apitypes.EntryInput
 
 // EntryPatch changes only the fields that are set.
-type EntryPatch struct {
-	ProjectID *uint      `json:"project_id,omitempty"`
-	StartAt   *time.Time `json:"start_at,omitempty"`
-	EndAt     *time.Time `json:"end_at,omitempty"`
-	Timezone  *string    `json:"timezone,omitempty"`
-	Note      *string    `json:"note,omitempty"`
-}
+type EntryPatch = apitypes.EntryPatch
 
 // ListEntries returns the entries the caller may read in the queried range.
 func (c *Client) ListEntries(q EntryQuery) ([]Entry, error) {
 	var out []Entry
-	if err := c.do(http.MethodGet, "/entries?"+q.values().Encode(), nil, &out); err != nil {
+	if err := c.do(http.MethodGet, "/entries?"+entryValues(q).Encode(), nil, &out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -124,6 +86,19 @@ func (c *Client) StopTimer(note string) (*Entry, error) {
 		return nil, err
 	}
 	return &e, nil
+}
+
+// entryValues is the query string of a listing.
+func entryValues(q EntryQuery) url.Values {
+	v := url.Values{}
+	setString(v, "from", q.From)
+	setString(v, "to", q.To)
+	setUint(v, "user_id", q.UserID)
+	setUint(v, "project_id", q.ProjectID)
+	if q.IncludeDeleted {
+		v.Set("include_deleted", "true")
+	}
+	return v
 }
 
 func setString(v url.Values, key, value string) {

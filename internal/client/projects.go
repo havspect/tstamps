@@ -2,17 +2,12 @@ package client
 
 import (
 	"net/http"
-	"time"
+
+	"github.com/havspect/tstamps/internal/apitypes"
 )
 
 // Project is the unit of work entries are logged against.
-type Project struct {
-	ID         uint       `json:"id"`
-	TeamID     uint       `json:"team_id"`
-	Name       string     `json:"name"`
-	Color      string     `json:"color"`
-	ArchivedAt *time.Time `json:"archived_at"`
-}
+type Project = apitypes.Project
 
 // ProjectInput creates a project.
 type ProjectInput struct {
