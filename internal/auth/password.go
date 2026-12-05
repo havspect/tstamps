@@ -1,4 +1,5 @@
-// Package auth hashes passwords with argon2id and tokens with SHA-256.
+// Package auth hashes passwords with argon2id and tokens with SHA-256, and
+// resolves credentials to principals.
 package auth
 
 import (

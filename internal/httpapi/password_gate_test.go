@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/havspect/tstamps/internal/auth"
 	gormrepo "github.com/havspect/tstamps/internal/repository/gorm"
 )
 
@@ -74,7 +73,7 @@ func TestPasswordChangeGate(t *testing.T) {
 
 	// The session path is gated the same way.
 	loginRec := httptest.NewRecorder()
-	loginReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login",
+	loginReq := httptest.NewRequest(http.MethodPost, "/w/acme/api/v1/auth/login",
 		strings.NewReader(`{"email":"temp@acme.com","password":"secret123"}`))
 	loginReq.Header.Set("Content-Type", "application/json")
 	handler.ServeHTTP(loginRec, loginReq)
@@ -117,26 +116,5 @@ func TestPasswordChangeGate(t *testing.T) {
 	handler.ServeHTTP(afterRec, afterReq)
 	if afterRec.Code != http.StatusOK {
 		t.Fatalf("projects after change status=%d: %s", afterRec.Code, afterRec.Body.String())
-	}
-}
-
-func TestPasswordGateFailsClosed(t *testing.T) {
-	_, deps := setupTestServer(t)
-
-	ws := &gormrepo.Workspace{Slug: "acme"}
-	if err := deps.DB.Create(ws).Error; err != nil {
-		t.Fatalf("create workspace: %v", err)
-	}
-	ctxWs := gormrepo.WithWorkspaceID(context.Background(), ws.ID)
-	user, _ := seedToken(t, deps, ws.ID, "member@acme.com", false)
-	p := &auth.Principal{WorkspaceID: ws.ID, UserID: user.ID}
-
-	// A handle without a workspace cannot read the flag, so the user is treated
-	// as restricted rather than trusted.
-	if !principalHasPasswordChangeRequired(p, deps.DB) {
-		t.Errorf("unbound handle: got false, want true")
-	}
-	if principalHasPasswordChangeRequired(p, deps.DB.WithContext(ctxWs)) {
-		t.Errorf("flag false: got true, want false")
 	}
 }

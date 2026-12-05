@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -64,7 +63,7 @@ func (s *Server) authRoutes(api huma.API) {
 		Method:      http.MethodPost,
 		Path:        apiPrefix + "/auth/login",
 		Tags:        []string{"auth"},
-		Errors:      []int{http.StatusUnauthorized, http.StatusUnprocessableEntity, http.StatusInternalServerError},
+		Errors:      []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusUnprocessableEntity, http.StatusInternalServerError},
 	}, s.login)
 
 	huma.Register(api, huma.Operation{
@@ -95,55 +94,32 @@ func (s *Server) authRoutes(api huma.API) {
 }
 
 func (s *Server) login(ctx context.Context, in *LoginInput) (*LoginOutput, error) {
-	if s.deps.DB == nil {
-		return nil, problem(http.StatusServiceUnavailable, urnUnavailable, "database not configured")
+	if s.deps.Identity == nil {
+		return nil, problem(http.StatusServiceUnavailable, urnUnavailable, "identity service not available")
 	}
 
-	email := strings.ToLower(strings.TrimSpace(in.Body.Email))
-	bypassCtx := gormrepo.WithBypassTenancy(ctx)
-	var u gormrepo.User
-	if err := s.deps.DB.WithContext(bypassCtx).Where("email = ?", email).First(&u).Error; err != nil || !u.Active {
+	workspaceID, _ := gormrepo.WorkspaceIDFrom(ctx)
+	p, sess, err := s.deps.Identity.Login(ctx, workspaceID, in.Body.Email, in.Body.Password)
+	switch {
+	case errors.Is(err, auth.ErrInvalidCredentials):
 		return nil, problem(http.StatusUnauthorized, urnInvalidCredentials, "email or password is incorrect")
-	}
-
-	if !auth.VerifyPassword(u.PasswordHash, in.Body.Password) {
-		return nil, problem(http.StatusUnauthorized, urnInvalidCredentials, "email or password is incorrect")
-	}
-
-	token, tokenHash, err := auth.NewSessionToken()
-	if err != nil {
+	case errors.Is(err, auth.ErrNoWorkspace):
+		return nil, problem(http.StatusBadRequest, urnInvalidInput, "a login needs a workspace")
+	case err != nil:
 		return nil, internal(err)
 	}
 
-	now := time.Now()
-	if s.deps.Clock != nil {
-		now = s.deps.Clock.Now()
-	}
-	expires := now.Add(auth.SessionTTL)
-
-	sess := gormrepo.Session{
-		WorkspaceID: u.WorkspaceID,
-		UserID:      u.ID,
-		TokenHash:   tokenHash,
-		ExpiresAt:   expires,
-		CreatedAt:   now,
-	}
-
-	if err := s.deps.DB.WithContext(gormrepo.WithWorkspaceID(ctx, u.WorkspaceID)).Create(&sess).Error; err != nil {
-		return nil, internal(err)
-	}
-
-	meResp, err := s.buildMeResponse(ctx, &u)
+	meResp, err := s.meResponse(ctx, p)
 	if err != nil {
 		return nil, internal(err)
 	}
 
 	cookie := &http.Cookie{
 		Name:     sessionCookie,
-		Value:    token,
+		Value:    sess.Token,
 		Path:     "/",
 		MaxAge:   int(auth.SessionTTL / time.Second),
-		Expires:  expires.UTC(),
+		Expires:  sess.ExpiresAt.UTC(),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 	}
@@ -159,14 +135,13 @@ func (s *Server) logout(ctx context.Context, _ *struct{}) (*LogoutOutput, error)
 	if !ok || p == nil {
 		return nil, authz.ErrUnauthorized
 	}
+	if s.deps.Identity == nil {
+		return nil, internal(errors.New("identity service not available"))
+	}
 
-	if p.Source == "session" && p.TokenID != "" {
-		if s.deps.UserRepo == nil {
-			return nil, internal(errors.New("user repository not configured"))
-		}
-		if err := s.deps.UserRepo.DeleteSession(gormrepo.WithWorkspaceID(ctx, p.WorkspaceID), p.TokenID); err != nil {
-			return nil, internal(err)
-		}
+	// A failed logout keeps the cookie: the session row is still live.
+	if err := s.deps.Identity.Logout(ctx, p); err != nil {
+		return nil, internal(err)
 	}
 
 	clearCookie := (&http.Cookie{
@@ -181,26 +156,15 @@ func (s *Server) logout(ctx context.Context, _ *struct{}) (*LogoutOutput, error)
 }
 
 func (s *Server) me(ctx context.Context, _ *struct{}) (*MeOutput, error) {
-	if s.deps.UserService == nil {
-		return nil, problem(http.StatusServiceUnavailable, urnUnavailable, "user service not available")
+	p, ok := auth.PrincipalFrom(ctx)
+	if !ok || p == nil {
+		return nil, fail(authz.ErrUnauthorized)
+	}
+	if s.deps.Identity == nil {
+		return nil, problem(http.StatusServiceUnavailable, urnUnavailable, "identity service not available")
 	}
 
-	prof, err := s.deps.UserService.GetProfile(ctx)
-	if err != nil {
-		return nil, fail(err)
-	}
-
-	var u gormrepo.User
-	u.ID = prof.User.ID
-	u.WorkspaceID = prof.User.WorkspaceID
-	u.Email = prof.User.Email
-	u.Name = prof.User.Name
-	u.Timezone = prof.User.Timezone
-	u.WeeklyHours = prof.User.WeeklyHours
-	u.IsAdmin = prof.User.IsAdmin
-	u.MustChangePassword = prof.User.MustChangePassword
-
-	meResp, err := s.buildMeResponse(ctx, &u)
+	meResp, err := s.meResponse(ctx, p)
 	if err != nil {
 		return nil, internal(err)
 	}
@@ -221,39 +185,28 @@ func (s *Server) changePassword(ctx context.Context, in *PasswordInput) (*struct
 	return &struct{}{}, nil
 }
 
-func (s *Server) buildMeResponse(ctx context.Context, u *gormrepo.User) (MeResponse, error) {
-	out := MeResponse{
-		ID:                 u.ID,
-		Email:              u.Email,
-		Name:               u.Name,
-		Timezone:           u.Timezone,
-		WeeklyHours:        u.WeeklyHours,
-		IsAdmin:            u.IsAdmin,
-		MustChangePassword: u.MustChangePassword,
-		Memberships:        []MembershipResponse{},
+func (s *Server) meResponse(ctx context.Context, p *auth.Principal) (MeResponse, error) {
+	prof, err := s.deps.Identity.Profile(ctx, p)
+	if err != nil {
+		return MeResponse{}, err
 	}
 
-	if s.deps.DB != nil {
-		type result struct {
-			TeamID uint
-			Team   string
-			Role   string
-		}
-		var results []result
-		err := s.deps.DB.Table("team_memberships").
-			Select("team_memberships.team_id, teams.name as team, team_memberships.role").
-			Joins("JOIN teams ON teams.id = team_memberships.team_id").
-			Where("team_memberships.user_id = ?", u.ID).
-			Scan(&results).Error
-		if err == nil {
-			for _, r := range results {
-				out.Memberships = append(out.Memberships, MembershipResponse{
-					TeamID: r.TeamID,
-					Team:   r.Team,
-					Role:   r.Role,
-				})
-			}
-		}
+	out := MeResponse{
+		ID:                 prof.Account.ID,
+		Email:              prof.Account.Email,
+		Name:               prof.Account.Name,
+		Timezone:           prof.Account.Timezone,
+		WeeklyHours:        prof.Account.WeeklyHours,
+		IsAdmin:            prof.Account.IsAdmin,
+		MustChangePassword: prof.Account.MustChangePassword,
+		Memberships:        make([]MembershipResponse, 0, len(prof.Memberships)),
+	}
+	for _, m := range prof.Memberships {
+		out.Memberships = append(out.Memberships, MembershipResponse{
+			TeamID: m.TeamID,
+			Team:   m.TeamName,
+			Role:   m.Role,
+		})
 	}
 
 	return out, nil

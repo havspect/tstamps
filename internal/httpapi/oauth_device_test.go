@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/havspect/tstamps/internal/auth"
 	"github.com/havspect/tstamps/internal/oauth"
 	gormrepo "github.com/havspect/tstamps/internal/repository/gorm"
 )
@@ -24,6 +25,14 @@ func setupDeviceTestServer(t *testing.T) (http.Handler, *Dependencies, string) {
 
 	handler, deps := setupTestServer(t)
 	deps.OAuthProvider = oauth.NewProvider(gormrepo.NewOAuthStore(deps.DB, 0), nil)
+	// The device flow hands out OAuth access tokens, so the identity service must
+	// resolve them: the composition root builds the grant resolver from the same
+	// provider the server gets.
+	deps.Identity = auth.NewService(
+		gormrepo.NewIdentityStore(deps.DB),
+		gormrepo.NewOAuthGrantResolver(deps.DB, deps.OAuthProvider),
+		deps.Clock,
+	)
 	handler = New(*deps)
 
 	ws := &gormrepo.Workspace{Slug: "acme"}

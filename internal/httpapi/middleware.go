@@ -2,19 +2,15 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/havspect/tstamps/internal/auth"
-	"github.com/havspect/tstamps/internal/oauth"
 	gormrepo "github.com/havspect/tstamps/internal/repository/gorm"
-	"gorm.io/gorm"
 )
 
 const (
@@ -151,33 +147,24 @@ func (s *Server) withAccessLog(next http.Handler) http.Handler {
 	})
 }
 
-// withAuth extracts credentials, resolves user, and sets auth.Principal and workspace ID in ctx.
+// withAuth presents the caller's credential to the identity module and sets auth.Principal and workspace ID in ctx.
 func (s *Server) withAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
 		ctx := r.Context()
 		var principal *auth.Principal
-		var wsID uint
 		fromCookie := false
 
 		if rawToken, ok := bearerToken(r); ok {
-			p, wID := s.authenticateBearer(ctx, rawToken)
-			if p != nil {
-				principal = p
-				wsID = wID
-			}
+			principal = s.resolveCredential(ctx, auth.Credential{Kind: auth.CredentialBearer, Secret: rawToken})
 		} else if _, cookieVal, ok := sessionToken(r); ok {
-			p, wID := s.authenticateSession(ctx, cookieVal)
-			if p != nil {
-				principal = p
-				wsID = wID
-				fromCookie = true
-			}
+			principal = s.resolveCredential(ctx, auth.Credential{Kind: auth.CredentialSession, Secret: cookieVal})
+			fromCookie = principal != nil
 		}
 
 		if principal != nil {
 			ctx = auth.WithPrincipal(ctx, principal)
-			ctx = gormrepo.WithWorkspaceID(ctx, wsID)
+			ctx = gormrepo.WithWorkspaceID(ctx, principal.WorkspaceID)
 			r = r.WithContext(ctx)
 		}
 
@@ -189,8 +176,8 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 
 		// Scope verification: reads and MCP need tstamps.read, mutations need tstamps.write.
 		if principal != nil {
-			hasRead := principal.HasScope("tstamps.read")
-			hasWrite := principal.HasScope("tstamps.write")
+			hasRead := principal.HasScope(auth.ScopeRead)
+			hasWrite := principal.HasScope(auth.ScopeWrite)
 			isMCP := r.URL.Path == "/mcp" || r.URL.Path == apiPrefix+"/mcp"
 			if safeMethod(r.Method) || isMCP {
 				if !hasRead && !hasWrite {
@@ -206,7 +193,7 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 		}
 
 		// Enforce password change restriction
-		if principal != nil && principalHasPasswordChangeRequired(principal, s.deps.DB.WithContext(r.Context())) && !isPasswordChangeAllowedPath(r) {
+		if principal != nil && principal.MustChangePassword && !isPasswordChangeAllowedPath(r) {
 			writeProblem(w, problem(http.StatusForbidden, urnPasswordChangeRequired, "change your password first"))
 			return
 		}
@@ -215,131 +202,22 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 	})
 }
 
-func (s *Server) authenticateBearer(ctx context.Context, rawToken string) (*auth.Principal, uint) {
-	if s.deps.DB == nil {
-		return nil, 0
+// resolveCredential asks the identity module who presented cred. A credential
+// that does not authenticate, and a lookup that fails, both leave the request
+// anonymous and let the handler answer with the usual 401: the transport never
+// names a caller of its own.
+func (s *Server) resolveCredential(ctx context.Context, cred auth.Credential) *auth.Principal {
+	if s.deps.Identity == nil {
+		return nil
 	}
-	hash := auth.HashToken(rawToken)
-	bypassCtx := gormrepo.WithBypassTenancy(ctx)
-
-	// 1. Try personal API token
-	var tok gormrepo.APIToken
-	err := s.deps.DB.WithContext(bypassCtx).Where("token_hash = ? AND revoked_at IS NULL", hash).First(&tok).Error
-	if err == nil {
-		var u gormrepo.User
-		if err := s.deps.DB.WithContext(bypassCtx).First(&u, tok.UserID).Error; err == nil && u.Active {
-			_ = s.deps.DB.WithContext(bypassCtx).Model(&tok).Update("last_used_at", time.Now())
-			scopes := []string{"tstamps.read", "tstamps.write"}
-			if tok.Scopes != "" {
-				if err := json.Unmarshal([]byte(tok.Scopes), &scopes); err != nil || scopes == nil {
-					return nil, 0 // fail closed: an unreadable scope list must not grant full access
-				}
-			}
-			p := s.buildPrincipal(&u, "bearer", strconv.FormatUint(uint64(tok.ID), 10), scopes, "")
-			return p, tok.WorkspaceID
-		}
-	}
-
-	// 2. Try OAuth access token via oauthProvider.IntrospectToken
-	if s.deps.OAuthProvider != nil {
-		introspectCtx := ctx
-		if _, ok := gormrepo.WorkspaceIDFrom(ctx); !ok {
-			sig := s.deps.OAuthProvider.Strategy().AccessTokenSignature(ctx, rawToken)
-			var at gormrepo.OAuthAccessToken
-			if err := s.deps.DB.WithContext(bypassCtx).Where("signature_hash = ?", sig).First(&at).Error; err == nil && at.WorkspaceID > 0 {
-				introspectCtx = gormrepo.WithWorkspaceID(ctx, at.WorkspaceID)
-			}
-		}
-		sess := oauth.NewSession(0, "", "")
-		tokenType, accessReq, err := s.deps.OAuthProvider.IntrospectToken(introspectCtx, rawToken, oauth.AccessToken, sess)
-		if err == nil && tokenType == oauth.AccessToken && sess.UserID > 0 {
-			var u gormrepo.User
-			if err := s.deps.DB.WithContext(bypassCtx).First(&u, sess.UserID).Error; err == nil && u.Active {
-				scopes := accessReq.GetGrantedScopes()
-				clientID := ""
-				if client := accessReq.GetClient(); client != nil {
-					clientID = client.GetID()
-				}
-				p := s.buildPrincipal(&u, "oauth", accessReq.GetID(), scopes, clientID)
-				return p, u.WorkspaceID
-			}
-		}
-	}
-
-	return nil, 0
-}
-
-func (s *Server) authenticateSession(ctx context.Context, cookieVal string) (*auth.Principal, uint) {
-	if s.deps.DB == nil {
-		return nil, 0
-	}
-	hash := auth.HashToken(cookieVal)
-	bypassCtx := gormrepo.WithBypassTenancy(ctx)
-	var sess gormrepo.Session
-	err := s.deps.DB.WithContext(bypassCtx).Where("token_hash = ?", hash).First(&sess).Error
+	p, err := s.deps.Identity.Resolve(ctx, cred)
 	if err != nil {
-		return nil, 0
-	}
-
-	if !time.Now().Before(sess.ExpiresAt) {
-		return nil, 0
-	}
-
-	var u gormrepo.User
-	if err := s.deps.DB.WithContext(bypassCtx).First(&u, sess.UserID).Error; err != nil || !u.Active {
-		return nil, 0
-	}
-
-	p := s.buildPrincipal(&u, "session", sess.TokenHash, []string{"tstamps.read", "tstamps.write"}, "")
-	return p, sess.WorkspaceID
-}
-
-func (s *Server) buildPrincipal(u *gormrepo.User, source, tokenID string, scopes []string, clientID string) *auth.Principal {
-	roles := make([]string, 0, 2)
-	if u.IsAdmin {
-		roles = append(roles, "admin")
-	} else {
-		roles = append(roles, "member")
-	}
-
-	var ledTeamIDs []uint
-	if s.deps.DB != nil {
-		var teamIDs []uint
-		_ = s.deps.DB.WithContext(gormrepo.WithWorkspaceID(context.Background(), u.WorkspaceID)).
-			Model(&gormrepo.TeamMembership{}).
-			Where("user_id = ? AND role = 'lead'", u.ID).
-			Pluck("team_id", &teamIDs)
-		if len(teamIDs) > 0 {
-			roles = append(roles, "lead")
-			ledTeamIDs = teamIDs
+		if !errors.Is(err, auth.ErrUnauthenticated) {
+			slog.ErrorContext(ctx, "resolve credential", "kind", cred.Kind, "error", err)
 		}
+		return nil
 	}
-
-	return &auth.Principal{
-		WorkspaceID: u.WorkspaceID,
-		UserID:      u.ID,
-		Email:       u.Email,
-		Roles:       roles,
-		Scopes:      scopes,
-		ClientID:    clientID,
-		TokenID:     tokenID,
-		Source:      source,
-		LedTeamIDs:  ledTeamIDs,
-	}
-}
-
-func principalHasPasswordChangeRequired(p *auth.Principal, db *gorm.DB) bool {
-	if p == nil || db == nil {
-		return false
-	}
-	var u gormrepo.User
-	err := db.Select("must_change_password").First(&u, p.UserID).Error
-	if err == nil {
-		return u.MustChangePassword
-	}
-	// Fail closed: a query that cannot run (for example a missing workspace)
-	// must not let a temporary password through.
-	return !errors.Is(err, gorm.ErrRecordNotFound)
+	return p
 }
 
 func isPasswordChangeAllowedPath(r *http.Request) bool {
