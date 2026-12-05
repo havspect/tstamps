@@ -7,6 +7,7 @@ import {
   pivot,
   planByProject,
   presetRange,
+  rangeFromQuery,
   summarize,
   weekStartOf,
 } from './reports'
@@ -260,6 +261,71 @@ describe('presetRange', () => {
     // 31 October 23:30 UTC is already 1 November in Berlin.
     const range = presetRange('this-month', 'Europe/Berlin', new Date('2026-10-31T23:30:00Z'))
     expect(range.from).toBe('2026-11-01')
+  })
+})
+
+describe('rangeFromQuery', () => {
+  it('takes the range a named preset implies', () => {
+    const week = presetRange('last-week', 'UTC')
+
+    expect(rangeFromQuery(new URLSearchParams('preset=last-week&by=week'), 'UTC')).toEqual({
+      preset: 'last-week',
+      from: week.from,
+      to: week.to,
+      by: 'week',
+    })
+  })
+
+  it('reads a named preset with its own bucket when the URL has none', () => {
+    const month = presetRange('this-month', 'UTC')
+
+    expect(rangeFromQuery(new URLSearchParams('preset=this-month'), 'UTC')).toEqual({
+      preset: 'this-month',
+      from: month.from,
+      to: month.to,
+      by: month.by,
+    })
+  })
+
+  it('lets the preset win over dates in the URL', () => {
+    const week = presetRange('this-week', 'UTC')
+    const query = new URLSearchParams('preset=this-week&from=2020-01-01&to=2020-02-01')
+
+    expect(rangeFromQuery(query, 'UTC').from).toBe(week.from)
+  })
+
+  it('reads a custom range from its dates', () => {
+    expect(rangeFromQuery(new URLSearchParams('preset=custom&from=2026-01-05&to=2026-01-12'), 'UTC')).toEqual({
+      preset: 'custom',
+      from: '2026-01-05',
+      to: '2026-01-12',
+      by: 'day',
+    })
+  })
+
+  it('reads valid dates without a preset as a custom range', () => {
+    expect(rangeFromQuery(new URLSearchParams('from=2026-01-05&to=2026-01-12&by=week'), 'UTC')).toEqual({
+      preset: 'custom',
+      from: '2026-01-05',
+      to: '2026-01-12',
+      by: 'week',
+    })
+  })
+
+  it('falls back to this week for an unknown preset or a broken date', () => {
+    const week = presetRange('this-week', 'UTC')
+    const expected = { preset: 'this-week', from: week.from, to: week.to, by: week.by }
+
+    expect(rangeFromQuery(new URLSearchParams('preset=last-decade'), 'UTC')).toEqual(expected)
+    expect(rangeFromQuery(new URLSearchParams('preset=custom&from=05.01.2026&to=2026-01-12'), 'UTC')).toEqual(
+      expected,
+    )
+    // The format is right but the day is not on the calendar.
+    expect(rangeFromQuery(new URLSearchParams('from=2026-02-31&to=2026-03-01'), 'UTC')).toEqual(expected)
+  })
+
+  it('keeps a bucket the page knows even when the preset is unknown', () => {
+    expect(rangeFromQuery(new URLSearchParams('preset=nope&by=month'), 'UTC').by).toBe('month')
   })
 })
 

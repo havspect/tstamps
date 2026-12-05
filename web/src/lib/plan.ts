@@ -1,9 +1,11 @@
 import type { components } from './api/schema'
+import { isCalendarDay } from './format'
 
 // Calendar arithmetic for the plan board. All dates are plain YYYY-MM or
 // YYYY-MM-DD strings computed in UTC, so a browser west of Greenwich cannot see
 // last month's first day as two months ago.
 export type PlanPeriod = 'week' | 'month' | 'quarter'
+export type PlanView = 'person' | 'project'
 
 export type Project = components['schemas']['ProjectResponse']
 export type Person = components['schemas']['PlanPersonResponse']
@@ -83,6 +85,25 @@ export function assignableProjects(projects: Project[], person: Person | undefin
 export function nextMonth(day: string): string {
   const [year, month] = day.split('-').map(Number)
   return new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 7)
+}
+
+export type PlanQuery = { period: PlanPeriod; day: string; view: PlanView }
+
+const PERIODS: PlanPeriod[] = ['week', 'month', 'quarter']
+
+// planFromQuery reads the board's view state from the URL. A period or a view
+// the board does not have, and a day that is not a calendar date, fall back to
+// the defaults: a board with no day starts at the first day of next month, so a
+// new plan faces forward. The caller writes the result back, so the URL
+// describes the board.
+export function planFromQuery(query: URLSearchParams, today: string): PlanQuery {
+  const rawPeriod = query.get('period') as PlanPeriod | null
+  const day = query.get('day')
+  return {
+    period: rawPeriod && PERIODS.includes(rawPeriod) ? rawPeriod : 'month',
+    day: isCalendarDay(day) ? day : `${nextMonth(today)}-01`,
+    view: query.get('view') === 'project' ? 'project' : 'person',
+  }
 }
 
 // scaleFor returns the one bar scale for a board: the largest availability

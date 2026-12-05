@@ -2,14 +2,17 @@
   import { onMount } from 'svelte'
   import { api, problemMessage } from '../lib/api'
   import type { components } from '../lib/api/schema'
-  import { deviceTimezone, todayIn } from '../lib/format'
-  import { assignableProjects, bulkPreview, monthLabel, nextMonth, periodLabel, planRange, previousMonth, scaleFor, summaryNotice, weekEnded, weekLabel } from '../lib/plan'
-  import type { PlanPeriod, Project } from '../lib/plan'
+  import { deviceTimezone, isCalendarDay, todayIn } from '../lib/format'
+  import { assignableProjects, bulkPreview, monthLabel, periodLabel, planFromQuery, planRange, previousMonth, scaleFor, summaryNotice, weekEnded, weekLabel } from '../lib/plan'
+  import type { PlanPeriod, PlanView, Project } from '../lib/plan'
+  import { router } from '../lib/router.svelte'
   import { session } from '../lib/session.svelte'
   import { notifyError } from '../lib/toast'
   import Button from '../lib/ui/Button.svelte'
   import Input from '../lib/ui/Input.svelte'
   import Select from '../lib/ui/Select.svelte'
+  import '@awesome.me/webawesome/dist/components/option/option.js'
+  import '@awesome.me/webawesome/dist/components/scroller/scroller.js'
 
   type Board = components['schemas']['PlanBoardResponse']
   type Cell = components['schemas']['PlanCellResponse']
@@ -32,10 +35,23 @@
   const canEdit = isAdmin || isLead
   const zone = deviceTimezone()
   const today = todayIn(zone)
+  // The board's view lives in the URL, so a reload, a copied link and the back
+  // button show the same period, day and view. Read it once when the page is
+  // created; the effect below re-reads it when history moves under the page.
+  const initial = planFromQuery(router.query(), today)
 
-  let period = $state<PlanPeriod>('month')
-  let day = $state(`${nextMonth(today)}-01`)
-  let view = $state<'person' | 'project'>('person')
+  let period = $state<PlanPeriod>(initial.period)
+  let day = $state(initial.day)
+  // The date field may hold an empty or partial value while the reader edits;
+  // only a real calendar day ever reaches the board.
+  let dayInput = $state(initial.day)
+  let view = $state<PlanView>(initial.view)
+  // appliedSearch is the query string this page last read or wrote. It keeps the
+  // query effect from reloading the board the page itself just changed.
+  let appliedSearch = router.search
+  // shownRange is the range the board was last read for, so a day the reader
+  // picked does not read the board twice.
+  let shownRange = `${initial.period}|${initial.day}`
   let board = $state<Board | null>(null)
   let projects = $state<Project[]>([])
   let open = $state<number[]>([])
@@ -225,8 +241,71 @@
   function choosePeriod(next: PlanPeriod) {
     if (period === next) return
     period = next
+    writeQuery()
     void load()
   }
+
+  function chooseView(next: PlanView) {
+    if (view === next) return
+    view = next
+    writeQuery()
+  }
+
+  // applyDay takes the day the reader picked. The board can only show a real
+  // calendar date, so an empty or impossible one leaves the day as it was.
+  function applyDay(next: string) {
+    if (!isCalendarDay(next)) {
+      dayInput = day
+      return
+    }
+    day = next
+    writeQuery()
+    if (`${period}|${day}` !== shownRange) void load()
+  }
+
+  // submit commits the date field and refreshes the board. A value the board
+  // cannot use falls back to the day it already shows.
+  function submit() {
+    if (isCalendarDay(dayInput)) day = dayInput
+    else dayInput = day
+    writeQuery()
+    void load()
+  }
+
+  // writeQuery puts the board's view state in the URL. Every value is written,
+  // even a default, so a copied link reopens the same board.
+  function writeQuery(): void {
+    router.setQuery({ period, day, view })
+    appliedSearch = router.search
+  }
+
+  // readQuery copies the URL onto the board. Values the board cannot use are
+  // dropped, and the caller writes the result back so the URL stays truthful. It
+  // answers whether the range moved, because that is the only change a reader
+  // has to wait for.
+  function readQuery(): boolean {
+    const next = planFromQuery(router.query(), today)
+    const rangeMoved = next.period !== period || next.day !== day
+    period = next.period
+    day = next.day
+    view = next.view
+    return rangeMoved
+  }
+
+  // Back and forward change the URL under the page. The page's own changes are
+  // already applied, and a move to another screen leaves that screen's URL
+  // alone, so both cases return without a load.
+  $effect(() => {
+    const current = router.search
+    if (router.path !== '/plan' || current === appliedSearch) return
+    const rangeMoved = readQuery()
+    writeQuery()
+    if (rangeMoved) void load()
+  })
+
+  $effect(() => {
+    dayInput = day
+  })
 
   async function load(keepEditor = false) {
     loading = true
@@ -235,6 +314,7 @@
     pending = null
     now = new Date()
     const { from, to } = planRange(period, day)
+    shownRange = `${period}|${day}`
     const [planRes, projectRes] = await Promise.all([
       api.GET('/api/v1/plan', { params: { query: { from, to } } }),
       api.GET('/api/v1/projects'),
@@ -386,6 +466,7 @@
     day = `${jumpMonth}-01`
     jumpMonth = ''
     notice = ''
+    writeQuery()
     void load(true)
   }
 
@@ -446,6 +527,7 @@
   )
 
   onMount(() => {
+    writeQuery()
     void load()
   })
 </script>
@@ -499,12 +581,12 @@
   <p class="notice" role="status">{notice} {@render jump()}</p>
 {/if}
 
-<form class="toolbar" onsubmit={(event) => { event.preventDefault(); void load() }}>
+<form class="toolbar" onsubmit={(event) => { event.preventDefault(); submit() }}>
   <div class="field">
     <span class="field-label">View</span>
     <div class="tabs" role="group" aria-label="View">
-      <Button variant="secondary" active={view === 'person'} onclick={() => (view = 'person')}>By person</Button>
-      <Button variant="secondary" active={view === 'project'} onclick={() => (view = 'project')}>By project</Button>
+      <Button variant="secondary" active={view === 'person'} onclick={() => chooseView('person')}>By person</Button>
+      <Button variant="secondary" active={view === 'project'} onclick={() => chooseView('project')}>By project</Button>
     </div>
   </div>
   <div class="field">
@@ -515,7 +597,7 @@
       <Button variant="secondary" active={period === 'quarter'} onclick={() => choosePeriod('quarter')}>Quarter</Button>
     </div>
   </div>
-  <Input id="plan-day" label="Any day in range" type="date" bind:value={day} />
+  <Input id="plan-day" label="Any day in range" type="date" bind:value={dayInput} onchange={(event) => applyDay(event.currentTarget.value)} />
   <Button type="submit" disabled={loading}>Show</Button>
   {#if canEdit && view === 'person' && period === 'month'}
     <Button variant="secondary" onclick={() => void previewSeed()}>Seed from last month</Button>

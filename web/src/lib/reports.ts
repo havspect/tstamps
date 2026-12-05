@@ -1,4 +1,4 @@
-import { currentWeek, formatDuration, todayIn } from './format'
+import { currentWeek, formatDuration, isCalendarDay, todayIn } from './format'
 
 // Report rows as the API returns them, narrowed to the fields the page reads.
 export type ReportRow = {
@@ -333,6 +333,32 @@ export function presetRange(
   if (preset === 'this-month') return { from: iso(new Date(Date.UTC(year, month, 1))), to: iso(new Date(Date.UTC(year, month + 1, 1))), by: 'week' }
   if (preset === 'last-month') return { from: iso(new Date(Date.UTC(year, month - 1, 1))), to: iso(new Date(Date.UTC(year, month, 1))), by: 'week' }
   return { from: iso(new Date(Date.UTC(year, 0, 1))), to: iso(new Date(Date.UTC(year + 1, 0, 1))), by: 'month' }
+}
+
+const RANGE_PRESETS: RangePreset[] = ['this-week', 'last-week', 'this-month', 'last-month', 'this-year', 'custom']
+const BUCKETS: BucketBy[] = ['day', 'week', 'month']
+export type RangeQuery = { preset: RangePreset; from: string; to: string; by: BucketBy }
+
+// rangeFromQuery reads the report filters a page keeps in its URL. A named
+// preset wins over from/to, because it is what the reader picked and it is
+// still true tomorrow; an unknown preset with a valid range reads as custom.
+// Anything unusable falls back to this week. The caller writes the result back,
+// so the URL ends up describing the view the page shows.
+export function rangeFromQuery(query: URLSearchParams, timezone: string): RangeQuery {
+  const rawPreset = query.get('preset')
+  const rawBy = query.get('by')
+  const by = BUCKETS.includes(rawBy as BucketBy) ? (rawBy as BucketBy) : null
+
+  if (rawPreset && rawPreset !== 'custom' && RANGE_PRESETS.includes(rawPreset as RangePreset)) {
+    const range = presetRange(rawPreset as Exclude<RangePreset, 'custom'>, timezone)
+    return { preset: rawPreset as RangePreset, from: range.from, to: range.to, by: by ?? range.by }
+  }
+  const from = query.get('from')
+  const to = query.get('to')
+  if (isCalendarDay(from) && isCalendarDay(to)) return { preset: 'custom', from, to, by: by ?? 'day' }
+
+  const range = presetRange('this-week', timezone)
+  return { preset: 'this-week', from: range.from, to: range.to, by: by ?? range.by }
 }
 
 export type CsvFilters = { from: string; to: string; teamID: string; userID?: number }

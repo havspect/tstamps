@@ -24,7 +24,11 @@ test('choose a workspace, log in and keep the workspace in every URL', async ({ 
   await page.getByLabel('Password').fill(state.hostedPassword)
   await page.getByRole('button', { name: 'Sign in' }).click()
 
-  await expect(page).toHaveURL(`/w/${state.workspaceSlug}/timeline`)
+  // The timeline keeps the day it shows in the URL, so the workspace prefix is
+  // the part of this path that must survive.
+  await expect(page).toHaveURL(
+    new RegExp(`/w/${state.workspaceSlug}/timeline\\?day=\\d{4}-\\d{2}-\\d{2}$`),
+  )
   await expect(page.getByRole('heading', { name: 'Timeline' })).toBeVisible()
 
   await page.reload()

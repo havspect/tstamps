@@ -10,6 +10,7 @@
     pivot,
     planByProject,
     presetRange,
+    rangeFromQuery,
     summarize,
     weekStartOf,
     type BucketBy,
@@ -22,20 +23,30 @@
   import Button from '../lib/ui/Button.svelte'
   import Input from '../lib/ui/Input.svelte'
   import Select from '../lib/ui/Select.svelte'
+  import '@awesome.me/webawesome/dist/components/option/option.js'
 
   type Project = components['schemas']['ProjectResponse']
   type Team = components['schemas']['TeamResponse']
 
+  // A team filter is a team id; anything else is not a filter this page can use.
+  function readTeam(query: URLSearchParams): string {
+    const team = query.get('team')
+    return team && /^\d+$/.test(team) ? team : ''
+  }
+
   const user = session.user
   const isAdmin = user?.is_admin ?? false
   const zone = deviceTimezone()
-  const start = presetRange('this-week', zone)
+  // The filters live in the URL, so a reload, a shared link and the back button
+  // show the same view. Read them once when the page is created; the effect
+  // below re-reads them when history moves under the page.
+  const initial = rangeFromQuery(router.query(), zone)
 
-  let preset = $state<RangePreset>('this-week')
-  let from = $state(start.from)
-  let to = $state(start.to)
-  let by = $state<BucketBy>(start.by)
-  let teamID = $state('')
+  let preset = $state<RangePreset>(initial.preset)
+  let from = $state(initial.from)
+  let to = $state(initial.to)
+  let by = $state<BucketBy>(initial.by)
+  let teamID = $state(readTeam(router.query()))
 
   let rows = $state<ReportRow[]>([])
   let planned = $state<Map<number, PlannedProject>>(new Map())
@@ -43,6 +54,10 @@
   let adminTeams = $state<Team[]>([])
   let loading = $state(true)
   let error = $state('')
+
+  // appliedSearch is the query string this page last read or wrote. It keeps the
+  // query effect from reloading the view the page itself just changed.
+  let appliedSearch = router.search
 
   const teams = $derived(
     isAdmin
@@ -105,15 +120,55 @@
 
   function choosePreset(value: string) {
     preset = value as RangePreset
-    if (preset === 'custom') return
+    if (preset === 'custom') {
+      writeQuery()
+      return
+    }
     const range = presetRange(preset, zone)
     from = range.from
     to = range.to
     by = range.by
+    writeQuery()
     void load()
   }
 
+  // writeQuery puts the filters in the URL. A named preset keeps the range out
+  // of the URL: it is relative to today, so the reader gets their own week.
+  function writeQuery(): void {
+    router.setQuery({
+      preset,
+      by,
+      from: preset === 'custom' ? from : null,
+      to: preset === 'custom' ? to : null,
+      team: teamID || null,
+    })
+    appliedSearch = router.search
+  }
+
+  // readQuery copies the URL onto the state. Values the page cannot use are
+  // dropped, and the caller writes the result back so the URL stays truthful.
+  function readQuery(): void {
+    const next = rangeFromQuery(router.query(), zone)
+    preset = next.preset
+    from = next.from
+    to = next.to
+    by = next.by
+    teamID = readTeam(router.query())
+  }
+
+  // Back and forward change the URL under the page. The page's own filter
+  // changes are already applied, and a move to another screen leaves that
+  // screen's URL alone, so both cases return without a reload.
+  $effect(() => {
+    const current = router.search
+    if (router.path !== '/reports' || current === appliedSearch) return
+    readQuery()
+    writeQuery()
+    void load()
+  })
+
   onMount(() => {
+    writeQuery()
     void load()
     if (isAdmin) void loadTeams()
   })
@@ -155,13 +210,13 @@
   </dl>
 {/if}
 
-<form class="toolbar" onsubmit={(event) => { event.preventDefault(); void load() }}>
+<form class="toolbar" onsubmit={(event) => { event.preventDefault(); writeQuery(); void load() }}>
   <div class="field">
     <span class="field-label">Group by</span>
     <div class="tabs" role="group" aria-label="Group by">
-      <Button variant="secondary" active={by === 'day'} onclick={() => { by = 'day'; void load() }}>Day</Button>
-      <Button variant="secondary" active={by === 'week'} onclick={() => { by = 'week'; void load() }}>Week</Button>
-      <Button variant="secondary" active={by === 'month'} onclick={() => { by = 'month'; void load() }}>Month</Button>
+      <Button variant="secondary" active={by === 'day'} onclick={() => { by = 'day'; writeQuery(); void load() }}>Day</Button>
+      <Button variant="secondary" active={by === 'week'} onclick={() => { by = 'week'; writeQuery(); void load() }}>Week</Button>
+      <Button variant="secondary" active={by === 'month'} onclick={() => { by = 'month'; writeQuery(); void load() }}>Month</Button>
     </div>
   </div>
   <Select
@@ -187,7 +242,7 @@
       id="report-team"
       label="Team"
       bind:value={teamID}
-      onchange={(event) => { teamID = event.currentTarget.value; void load() }}
+      onchange={(event) => { teamID = event.currentTarget.value; writeQuery(); void load() }}
     >
       <wa-option value="">All teams</wa-option>
       {#each teams as team (team.id)}

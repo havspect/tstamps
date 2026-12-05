@@ -2,7 +2,8 @@
   import { onMount, tick } from 'svelte'
   import { api, problemMessage } from '../lib/api'
   import type { components } from '../lib/api/schema'
-  import { deviceTimezone, formatDuration } from '../lib/format'
+  import { deviceTimezone, formatDuration, isCalendarDay } from '../lib/format'
+  import { router } from '../lib/router.svelte'
   import { session } from '../lib/session.svelte'
   import { FINE_SNAP, SNAP, clampRange, findOverlap, orderProjects, snap } from '../lib/timeline/layout'
   import { addDays, instantToWallTime, localDate, wallTimeToInstant, zonedParts } from '../lib/timeline/time'
@@ -10,6 +11,9 @@
   import Input from '../lib/ui/Input.svelte'
   import Select from '../lib/ui/Select.svelte'
   import Textarea from '../lib/ui/Textarea.svelte'
+  import '@awesome.me/webawesome/dist/components/callout/callout.js'
+  import '@awesome.me/webawesome/dist/components/dialog/dialog.js'
+  import '@awesome.me/webawesome/dist/components/option/option.js'
 
   type Entry = components['schemas']['EntryResponse']
   type Project = components['schemas']['ProjectResponse']
@@ -51,7 +55,13 @@
   })
 
   let now = $state(Date.now())
-  let day = $state(localDate(tz, Date.now()))
+  // The day lives in the URL, so a reload, a copied link and the back button
+  // show the same day. The selected entry, drag state, lane order and scroll
+  // offset are view state and stay out of it.
+  let day = $state(readDay())
+  // appliedSearch is the query string this page last read or wrote. It keeps the
+  // query effect from reloading the day the page itself just changed.
+  let appliedSearch = router.search
   let entries = $state<Entry[]>([])
   let projects = $state<Project[]>([])
   // Lane order is a preference, not data: projects that have entries always
@@ -317,6 +327,7 @@
   })
 
   onMount(() => {
+    writeQuery()
     laneIDs = readLanes()
     lastProject = laneIDs[0] ?? 0
     const timer = setInterval(() => (now = Date.now()), 30_000)
@@ -333,13 +344,42 @@
     el.scrollTop = Math.max(0, HEAD_H + hour * HOUR_H - 8)
   }
 
+  // readDay takes the day from the URL, or today where the reader is. A value
+  // the timeline cannot show falls back to today; the page writes the result
+  // back, so the URL always names the day on screen.
+  function readDay(): string {
+    const value = router.query().get('day')
+    return isCalendarDay(value) ? value : localDate(tz, Date.now())
+  }
+
+  function writeQuery(): void {
+    router.setQuery({ day })
+    appliedSearch = router.search
+  }
+
+  // Back and forward change the URL under the page. The page's own moves are
+  // already applied, and a move to another screen leaves that screen's URL
+  // alone. Only the day effect below reads the timeline, so a URL-driven day
+  // costs one load.
+  $effect(() => {
+    const current = router.search
+    if (router.path !== '/timeline' || current === appliedSearch) return
+    const next = readDay()
+    if (next !== day) day = next
+    writeQuery()
+  })
+
   function shiftDay(days: number) {
     day = addDays(day, days)
+    writeQuery()
     void tick().then(scrollToHour)
   }
 
   function goToday() {
-    if (day !== today) day = today
+    if (day !== today) {
+      day = today
+      writeQuery()
+    }
     void tick().then(scrollToHour)
   }
 

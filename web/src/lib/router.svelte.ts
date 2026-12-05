@@ -1,6 +1,10 @@
 // A history router small enough to read: path state plus push/replace and the
 // back button. A hosted workspace keeps /w/{slug} as a fixed base while the
-// application path below it selects a screen.
+// application path below it selects a screen. The query holds view state, so a
+// filter change replaces the history entry instead of filling the back stack.
+
+import { readBootstrap } from './bootstrap'
+import { buildURL, mergeQuery, split, splitTarget, type QueryValues } from './router-url'
 
 function currentPath(): string {
   return location.pathname.replace(/\/+$/, '') || '/'
@@ -10,19 +14,27 @@ function currentSearch(): string {
   return location.search
 }
 
-function split(pathname: string): { base: string; path: string } {
-  const match = /^\/w\/([^/]+)(\/.*)?$/.exec(pathname)
-  if (!match) return { base: '', path: pathname }
-  return { base: `/w/${match[1]}`, path: match[2] ?? '/' }
-}
-
 const initial = split(currentPath())
+// The shell bootstrap knows whether the server hosts many workspaces. The meta
+// tag is the fallback for a server that predates it, and a /w/{slug} URL implies
+// a hosted server either way.
+const bootstrap = readBootstrap()
 const hosted =
-  document.querySelector('meta[name="tstamps-hosted"]') !== null || initial.base !== ''
+  bootstrap?.hosted ??
+  (document.querySelector('meta[name="tstamps-hosted"]') !== null || initial.base !== '')
 
 let base = $state(initial.base)
 let path = $state(initial.path)
 let search = $state(currentSearch())
+
+// The browser is the source of truth for base, path and query: read them back
+// after every history change instead of patching three pieces of state by hand.
+function sync(): void {
+  const next = split(currentPath())
+  base = next.base
+  path = next.path
+  search = currentSearch()
+}
 
 export const router = {
   get hosted(): boolean {
@@ -37,24 +49,31 @@ export const router = {
   get search(): string {
     return search
   },
+  query(): URLSearchParams {
+    return new URLSearchParams(search)
+  },
   href(to: string): string {
-    return base + (to.startsWith('/') ? to : `/${to}`)
+    const target = splitTarget(to)
+    return buildURL(base, target.path, target.search)
   },
   navigate(to: string, options: { replace?: boolean } = {}): void {
-    if (to === path && location.search === search) return
-    const target = base + (to.startsWith('/') ? to : `/${to}`)
-    if (options.replace) history.replaceState(null, '', target)
-    else history.pushState(null, '', target)
-    const next = split(currentPath())
-    base = next.base
-    path = next.path
-    search = currentSearch()
+    const target = splitTarget(to)
+    if (target.path === path && target.search === search) return
+    const url = buildURL(base, target.path, target.search)
+    if (options.replace) history.replaceState(null, '', url)
+    else history.pushState(null, '', url)
+    sync()
+  },
+  // setQuery merges view state into the URL. A filter change replaces the
+  // current entry by default, so typing a filter does not fill the back stack.
+  setQuery(updates: QueryValues, options: { replace?: boolean } = {}): void {
+    const next = mergeQuery(search, updates)
+    if (next.toString() === new URLSearchParams(search).toString()) return
+    const url = buildURL(base, path, next)
+    if (options.replace ?? true) history.replaceState(null, '', url)
+    else history.pushState(null, '', url)
+    sync()
   },
 }
 
-window.addEventListener('popstate', () => {
-  const next = split(currentPath())
-  base = next.base
-  path = next.path
-  search = currentSearch()
-})
+window.addEventListener('popstate', sync)

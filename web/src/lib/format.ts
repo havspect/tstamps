@@ -24,6 +24,14 @@ export function todayIn(timezone: string, now: Date = new Date()): string {
   }).format(now)
 }
 
+// isCalendarDay accepts a YYYY-MM-DD date that names a real day, so a
+// hand-edited URL cannot ask a page for a range it cannot compute.
+export function isCalendarDay(value: string | null): value is string {
+  if (value === null || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const date = new Date(`${value}T00:00:00Z`)
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+}
+
 // currentWeek returns this week's ISO dates in timezone: from is Monday, to is
 // the next Monday (the API's exclusive end). The "now" parameter is for tests.
 export function currentWeek(timezone: string, now: Date = new Date()): { from: string; to: string } {

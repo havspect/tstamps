@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { currentWeek, formatDuration } from './format'
+import { currentWeek, formatDuration, isCalendarDay } from './format'
 
 describe('formatDuration', () => {
   it('rounds to the minute', () => {
@@ -12,6 +12,26 @@ describe('formatDuration', () => {
     expect(formatDuration(300)).toBe('5m')
     expect(formatDuration(3600)).toBe('1h 0m')
     expect(formatDuration(27000)).toBe('7h 30m')
+  })
+})
+
+describe('isCalendarDay', () => {
+  it('accepts a real calendar date', () => {
+    expect(isCalendarDay('2026-01-07')).toBe(true)
+    expect(isCalendarDay('2024-02-29')).toBe(true)
+  })
+
+  it('rejects a date that is written right but does not exist', () => {
+    expect(isCalendarDay('2026-02-31')).toBe(false)
+    expect(isCalendarDay('2026-13-01')).toBe(false)
+    expect(isCalendarDay('2025-02-29')).toBe(false)
+  })
+
+  it('rejects another format and a missing value', () => {
+    expect(isCalendarDay(null)).toBe(false)
+    expect(isCalendarDay('')).toBe(false)
+    expect(isCalendarDay('2026-1-7')).toBe(false)
+    expect(isCalendarDay('2026-01-07T00:00')).toBe(false)
   })
 })
 
