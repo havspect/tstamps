@@ -7,6 +7,7 @@ Team time tracking in Go: one binary, SQLite, embedded Svelte timeline, REST API
 - Expensive-to-reverse decisions: [docs/adr](docs/adr)
 - Build, test and run through the just recipes, not raw `go build`/`go run`: `just build`, `just check`, `just serve`, `just build-prod`, `just dev`.
 - `just serve` takes `PORT` (default 8080): `PORT=8081 just serve --db ./tstamps.db`. The UI and the manual at `/docs` are embedded at compile time by `just build`; a binary built any other way, or before `pnpm --dir docs build`, serves a stub or 404s `/docs`.
+- `just dev` takes the API port as its argument (default 8080, or `TSTAMPS_ADDR` when set): `just dev 8081`. The Vite dev server reads the same setting, so the UI proxy and the API stay on one port.
 - Frontend toolchain: pnpm only — no npm, yarn or bun; `pnpm dlx`, not `npx`. Only `pnpm-lock.yaml` is committed. The pnpm version is pinned in the root `package.json` (`packageManager`) and Node in `.nvmrc`, and CI reads both.
 - Frontend uses webawesome as a design system.
 

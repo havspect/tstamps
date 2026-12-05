@@ -124,6 +124,7 @@ brew install hivemind go-air   # `just dev` needs both
 just check       # go vet, go test, svelte-check, vitest, docs build
 just workspace-create example.com you@example.com "Your Name"
 just dev         # API, Vite and the manual, all hot reloading
+just dev-demo    # same, plus the seeded demo workspace in ./demo.db
 just e2e         # build the server, then the one- and two-workspace Playwright walks
 ```
 

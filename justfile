@@ -73,8 +73,14 @@ docs-dev:
     pnpm --dir docs dev
 
 # Run the API and the Vite dev server together, both reloading (needs hivemind and air).
-dev: types
-    hivemind Procfile.dev
+# Port: `just dev 8081` puts the API on 8081 and the UI proxies to it. Default 8080, or TSTAMPS_ADDR when set.
+dev port=env("TSTAMPS_ADDR", "8080"): types
+    @addr="{{port}}"; case "$addr" in *:*) ;; *) addr=":$addr" ;; esac; \
+        TSTAMPS_ADDR="$addr" hivemind Procfile.dev
+
+# Same as `just dev`, with the seeded demo workspace in ./demo.db.
+dev-demo port=env("TSTAMPS_ADDR", "8080"):
+    TSTAMPS_DEMO=true TSTAMPS_DB=./demo.db just dev {{port}}
 
 # Run the API with hot reload; the UI is served by `pnpm --dir web dev`.
 serve-watch:
