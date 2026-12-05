@@ -2,24 +2,15 @@ package client
 
 import (
 	"net/http"
-	"time"
+
+	"github.com/havspect/tstamps/internal/apitypes"
 )
 
 // Member is one membership row as a team reply shows it.
-type Member struct {
-	UserID uint   `json:"user_id"`
-	Email  string `json:"email"`
-	Name   string `json:"name"`
-	Role   string `json:"role"`
-}
+type Member = apitypes.TeamMember
 
 // Team owns projects and has one or more leads.
-type Team struct {
-	ID         uint       `json:"id"`
-	Name       string     `json:"name"`
-	ArchivedAt *time.Time `json:"archived_at"`
-	Members    []Member   `json:"members"`
-}
+type Team = apitypes.Team
 
 // ListTeams returns every team with its members; admin only.
 func (c *Client) ListTeams() ([]Team, error) {

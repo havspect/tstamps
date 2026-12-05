@@ -140,14 +140,16 @@ func BuildServer(cfg Config) (http.Handler, *gorm.DB, error) {
 		clk,
 	)
 
-	// Inbound Transport: MCP Server
-	mcpHandler := mcpserver.NewHandler(mcpserver.Config{
-		UserService:    userSvc,
-		ProjectService: projectSvc,
-		TeamService:    teamSvc,
-		EntryService:   entrySvc,
-		ReportService:  reportSvc,
-		PlanService:    planSvc,
+	// Inbound Transport: MCP Server. The HTTP transport serves this
+	// workspace's services, one adapter per request, because the request
+	// carries the workspace and the caller.
+	mcpHandler := mcpserver.NewHandler(mcpserver.Services{
+		Users:    userSvc,
+		Projects: projectSvc,
+		Teams:    teamSvc,
+		Entries:  entrySvc,
+		Reports:  reportSvc,
+		Plans:    planSvc,
 	})
 
 	// Inbound Transport: HTTP API

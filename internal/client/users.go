@@ -1,17 +1,13 @@
 package client
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/havspect/tstamps/internal/apitypes"
+)
 
 // User is a user as the admin screens see it.
-type User struct {
-	ID                 uint   `json:"id"`
-	Email              string `json:"email"`
-	Name               string `json:"name"`
-	Timezone           string `json:"timezone"`
-	IsAdmin            bool   `json:"is_admin"`
-	Active             bool   `json:"active"`
-	MustChangePassword bool   `json:"must_change_password"`
-}
+type User = apitypes.User
 
 // ListUsers returns every user; admin only.
 func (c *Client) ListUsers() ([]User, error) {

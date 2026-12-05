@@ -13,6 +13,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/havspect/tstamps/internal/apitypes"
 )
 
 const apiPrefix = "/api/v1"
@@ -49,22 +51,10 @@ func (c *Client) SetTransport(rt http.RoundTripper) {
 }
 
 // Membership is a team role the authenticated user holds.
-type Membership struct {
-	TeamID uint   `json:"team_id"`
-	Team   string `json:"team"`
-	Role   string `json:"role"`
-}
+type Membership = apitypes.Membership
 
 // Me is the authenticated user.
-type Me struct {
-	ID                 uint         `json:"id"`
-	Email              string       `json:"email"`
-	Name               string       `json:"name"`
-	Timezone           string       `json:"timezone"`
-	IsAdmin            bool         `json:"is_admin"`
-	MustChangePassword bool         `json:"must_change_password"`
-	Memberships        []Membership `json:"memberships"`
-}
+type Me = apitypes.Me
 
 // Token is a personal API token; Token holds the raw value only in the reply to
 // CreateToken.
