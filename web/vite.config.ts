@@ -6,13 +6,38 @@ import { svelte } from '@sveltejs/vite-plugin-svelte'
 // marker the Go handler injects.
 const hosted = true
 
-export default defineConfig({
+// index.html is an html/template that Go fills per request: the request origin,
+// the hosted/demo/legal meta tags and the session bootstrap. Vite serves the
+// same file in dev, where no Go handler runs, so dev gets fixed values and a
+// bootstrap that makes the client ask /api/v1/me. A production build leaves the
+// actions in place for the Go shell that embeds dist.
+const devOrigin = 'http://localhost:5173'
+const devBootstrap = `{"session_loaded":false,"hosted":${hosted},"user":null}`
+
+// `just dev [port]` puts the API on that port and exports it as TSTAMPS_ADDR, the
+// server's own setting. Follow it here so the proxy and the API agree. A bare
+// `pnpm --dir web dev` keeps the server default, 8080.
+const apiAddr = process.env.TSTAMPS_ADDR || ':8080'
+const apiTarget = `http://localhost:${apiAddr.slice(apiAddr.lastIndexOf(':') + 1)}`
+
+function fillDevActions(html: string): string {
+  return html
+    .replaceAll('{{.Origin}}', devOrigin)
+    .replace('{{.Head}}', hosted ? '<meta name="tstamps-hosted" content="1">' : '')
+    .replace('{{.Bootstrap}}', devBootstrap)
+}
+
+export default defineConfig(({ command }) => ({
+  build: {
+    // scripts/check-bundle.mjs reads dist/.vite/manifest.json to prove that page
+    // chunks and chart.js stay out of the first load.
+    manifest: true,
+  },
   plugins: [
     svelte(),
     {
-      name: 'tstamps-hosted-marker',
-      transformIndexHtml: (html) =>
-        hosted ? html.replace('</head>', '<meta name="tstamps-hosted" content="1"></head>') : html,
+      name: 'tstamps-shell-actions',
+      transformIndexHtml: (html) => (command === 'serve' ? fillDevActions(html) : html),
     },
   ],
   server: {
@@ -20,16 +45,16 @@ export default defineConfig({
     // setting changeOrigin: true. That satisfies the API's Origin == Host CSRF
     // check without header rewriting and ensures OAuth/MCP discovery advertises
     // http://localhost:5173 (where Vite serves /w/{slug}/oauth/authorize and
-    // /w/{slug}/auth/device) rather than the UI-less Go server on :8080.
+    // /w/{slug}/auth/device) rather than the UI-less Go server on the API port.
     proxy: {
       '/api': {
-        target: 'http://localhost:8080',
+        target: apiTarget,
       },
       '/.well-known': {
-        target: 'http://localhost:8080',
+        target: apiTarget,
       },
       '/w': {
-        target: 'http://localhost:8080',
+        target: apiTarget,
         // A browser navigation under /w is an SPA route, not an API call: let
         // Vite serve the shell instead of the Go build's embedded HTML.
         bypass(req) {
@@ -37,7 +62,7 @@ export default defineConfig({
         },
       },
       '/login': {
-        target: 'http://localhost:8080',
+        target: apiTarget,
       },
       '/docs': {
         target: 'http://localhost:5174',
@@ -49,4 +74,4 @@ export default defineConfig({
     environment: 'node',
     include: ['src/**/*.test.ts'],
   },
-})
+}))

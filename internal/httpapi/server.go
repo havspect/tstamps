@@ -152,7 +152,10 @@ func New(deps Dependencies) http.Handler {
 		devURL, _ := url.Parse("http://localhost:5173")
 		topMux.Handle("/", httputil.NewSingleHostReverseProxy(devURL))
 	} else {
-		options := web.Options{Legal: deps.LegalDir != ""}
+		options := web.Options{
+			Legal:     deps.LegalDir != "",
+			Bootstrap: s.shellBootstrap,
+		}
 		if deps.Demo {
 			accounts, _ := json.Marshal(demo.Accounts())
 			options.DemoAccounts = string(accounts)
@@ -238,7 +241,10 @@ func New(deps Dependencies) http.Handler {
 				return
 			}
 
-			r2 := r.Clone(gormrepo.WithWorkspaceID(r.Context(), ws.ID))
+			// The shell names the workspace from the URL, so the slug travels with
+			// the workspace ID the API uses.
+			ctx := WithWorkspaceSlug(gormrepo.WithWorkspaceID(r.Context(), ws.ID), ws.Slug)
+			r2 := r.Clone(ctx)
 			r2.URL.Path = rest
 			topMux.ServeHTTP(w, r2)
 			return
