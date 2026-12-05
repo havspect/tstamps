@@ -153,7 +153,7 @@ func (s *Server) verifySignup(ctx context.Context, in *verifySignupInput) (*veri
 }
 
 func (s *Server) completeSignup(ctx context.Context, in *completeSignupInput) (*completeSignupOutput, error) {
-	if s.deps.OnboardingService == nil || s.deps.DB == nil {
+	if s.deps.OnboardingService == nil || s.deps.DB == nil || s.deps.Identity == nil {
 		return nil, problem(http.StatusServiceUnavailable, urnUnavailable, "onboarding service not available")
 	}
 
@@ -162,38 +162,22 @@ func (s *Server) completeSignup(ctx context.Context, in *completeSignupInput) (*
 		return nil, fail(err)
 	}
 
-	token, tokenHash, err := auth.NewSessionToken()
-	if err != nil {
-		return nil, internal(err)
-	}
-	now := time.Now()
-	if s.deps.Clock != nil {
-		now = s.deps.Clock.Now()
-	}
-	expires := now.Add(auth.SessionTTL)
-
 	var ws gormrepo.Workspace
 	if err := s.deps.DB.Where("slug = ?", res.WorkspaceSlug).First(&ws).Error; err != nil {
 		return nil, internal(err)
 	}
 
-	sess := gormrepo.Session{
-		WorkspaceID: ws.ID,
-		UserID:      res.UserID,
-		TokenHash:   tokenHash,
-		ExpiresAt:   expires,
-		CreatedAt:   now,
-	}
-	if err := s.deps.DB.WithContext(gormrepo.WithWorkspaceID(ctx, ws.ID)).Create(&sess).Error; err != nil {
+	sess, err := s.deps.Identity.IssueSession(ctx, ws.ID, res.UserID)
+	if err != nil {
 		return nil, internal(err)
 	}
 
 	cookie := &http.Cookie{
 		Name:     sessionCookie,
-		Value:    token,
+		Value:    sess.Token,
 		Path:     "/",
 		MaxAge:   int(auth.SessionTTL / time.Second),
-		Expires:  expires.UTC(),
+		Expires:  sess.ExpiresAt.UTC(),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 	}

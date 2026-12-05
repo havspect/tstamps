@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/havspect/tstamps/internal/audit"
+	"github.com/havspect/tstamps/internal/auth"
 	"github.com/havspect/tstamps/internal/authz"
 	"github.com/havspect/tstamps/internal/clock"
 	"github.com/havspect/tstamps/internal/config"
@@ -132,6 +133,13 @@ func BuildServer(cfg Config) (http.Handler, *gorm.DB, error) {
 	}
 	oauthProvider := oauth.NewProvider(oauthStore, hmacSecret)
 
+	// Identity: the one place that decides who a caller is.
+	identitySvc := auth.NewService(
+		gormrepo.NewIdentityStore(db),
+		gormrepo.NewOAuthGrantResolver(db, oauthProvider),
+		clk,
+	)
+
 	// Inbound Transport: MCP Server
 	mcpHandler := mcpserver.NewHandler(mcpserver.Config{
 		UserService:    userSvc,
@@ -146,6 +154,7 @@ func BuildServer(cfg Config) (http.Handler, *gorm.DB, error) {
 	httpHandler := httpapi.New(httpapi.Dependencies{
 		DB:                db,
 		UserRepo:          userRepo,
+		Identity:          identitySvc,
 		Clock:             clk,
 		UserService:       userSvc,
 		ProjectService:    projectSvc,

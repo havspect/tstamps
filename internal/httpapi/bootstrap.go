@@ -3,9 +3,11 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 
+	"github.com/havspect/tstamps/internal/auth"
 	"github.com/havspect/tstamps/internal/demo"
 	gormrepo "github.com/havspect/tstamps/internal/repository/gorm"
 )
@@ -68,9 +70,16 @@ func (s *Server) shellBootstrap(hosted bool, r *http.Request) ([]byte, error) {
 // the SPA then signs in again through /w/{slug} instead of rendering one
 // workspace's data under another workspace's path.
 func (s *Server) bootstrapUser(ctx context.Context, cookieVal, slug string) (*MeResponse, error) {
-	p, sessionWorkspaceID := s.authenticateSession(ctx, cookieVal)
-	if p == nil {
+	if s.deps.Identity == nil {
 		return nil, nil
+	}
+
+	p, err := s.deps.Identity.Resolve(ctx, auth.Credential{Kind: auth.CredentialSession, Secret: cookieVal})
+	if err != nil {
+		if errors.Is(err, auth.ErrUnauthenticated) {
+			return nil, nil
+		}
+		return nil, err
 	}
 
 	urlWorkspaceID, ok := gormrepo.WorkspaceIDFrom(ctx)
@@ -79,20 +88,16 @@ func (s *Server) bootstrapUser(ctx context.Context, cookieVal, slug string) (*Me
 		// compare against; staying anonymous there is ordinary, not an alarm.
 		return nil, nil
 	}
-	if urlWorkspaceID != sessionWorkspaceID {
+	if urlWorkspaceID != p.WorkspaceID {
 		slog.WarnContext(ctx, "session workspace does not match the URL workspace; the shell stays anonymous",
 			"user_id", p.UserID,
-			"session_workspace_id", sessionWorkspaceID,
+			"session_workspace_id", p.WorkspaceID,
 			"url_workspace_id", urlWorkspaceID,
 			"workspace", slug)
 		return nil, nil
 	}
 
-	var u gormrepo.User
-	if err := s.deps.DB.WithContext(gormrepo.WithBypassTenancy(ctx)).First(&u, p.UserID).Error; err != nil {
-		return nil, err
-	}
-	me, err := s.buildMeResponse(ctx, &u)
+	me, err := s.meResponse(ctx, p)
 	if err != nil {
 		return nil, err
 	}

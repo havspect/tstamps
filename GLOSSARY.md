@@ -72,6 +72,14 @@ _Avoid_: temporary password, one-time password, OTP
 A user who can no longer log in; their hours stay in reports.
 _Avoid_: deleted user, disabled user
 
+**Credential**:
+What a caller presents to prove who they are: a session, a personal token, or an OAuth access token. It names no workspace and carries no rights until it is resolved.
+_Avoid_: auth token, bearer, secret, key
+
+**Session**:
+One sign-in of a user, ended by logging out, by expiry, or by a password change. A user may hold several. Not a Grant and not a personal token.
+_Avoid_: login, cookie, auth session
+
 **Personal token**:
 A user-created bearer credential for one workspace, used by scripts and local tools until revoked. Created over OAuth, it stays bound to the client that minted it and inherits its grant's scopes; otherwise it has full access.
 _Avoid_: API key, pat, static token

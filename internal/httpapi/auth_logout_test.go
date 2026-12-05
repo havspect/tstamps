@@ -22,7 +22,7 @@ func TestLogoutDeletesSession(t *testing.T) {
 	seedToken(t, deps, ws.ID, "admin@logout.com", true)
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"email":"admin@logout.com","password":"secret123"}`))
+	req := httptest.NewRequest(http.MethodPost, "/w/logout/api/v1/auth/login", strings.NewReader(`{"email":"admin@logout.com","password":"secret123"}`))
 	req.Header.Set("Content-Type", "application/json")
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {

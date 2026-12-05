@@ -2,17 +2,41 @@ package auth
 
 import "context"
 
+// Roles a Principal may hold.
+const (
+	RoleAdmin  = "admin"
+	RoleLead   = "lead"
+	RoleMember = "member"
+)
+
+// Scopes a personal token or an OAuth grant may carry.
+const (
+	ScopeRead  = "tstamps.read"
+	ScopeWrite = "tstamps.write"
+)
+
+// Sources a Principal can come from.
+const (
+	SourceSession = "session"
+	SourceBearer  = "bearer"
+	SourceOAuth   = "oauth"
+)
+
 // Principal represents the canonical authenticated identity and its authorization attributes.
 type Principal struct {
 	WorkspaceID uint
 	UserID      uint
 	Email       string
-	Roles       []string // "admin", "lead", "member"
-	Scopes      []string // "tstamps.read", "tstamps.write"
+	Roles       []string // RoleAdmin, RoleLead, RoleMember
+	Scopes      []string // ScopeRead, ScopeWrite
 	ClientID    string
 	TokenID     string // Identifier only, never the secret value
-	Source      string // "session", "bearer", "oauth"
+	Source      string // SourceSession, SourceBearer, SourceOAuth
 	LedTeamIDs  []uint // Team IDs where user is a lead
+
+	// MustChangePassword reports that the account must set a new password. The
+	// transport decides which routes stay reachable while it is set.
+	MustChangePassword bool
 }
 
 // HasRole reports whether the principal holds the given role.
@@ -54,9 +78,9 @@ func (p *Principal) LeadsTeam(teamID uint) bool {
 	return false
 }
 
-// IsAdmin reports whether the principal has the "admin" role.
+// IsAdmin reports whether the principal has the admin role.
 func (p *Principal) IsAdmin() bool {
-	return p.HasRole("admin")
+	return p.HasRole(RoleAdmin)
 }
 
 type principalContextKey struct{}

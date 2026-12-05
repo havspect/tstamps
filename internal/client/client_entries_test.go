@@ -54,7 +54,8 @@ func seed(t *testing.T) (*Client, uint) {
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 
-	c := New(Config{URL: srv.URL})
+	// Login is workspace scoped: the base URL names the workspace.
+	c := New(Config{URL: srv.URL + "/w/example.com/"})
 	if _, err := c.Login("ada@example.com", testPassword); err != nil {
 		t.Fatalf("login: %v", err)
 	}

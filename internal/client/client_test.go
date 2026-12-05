@@ -41,7 +41,8 @@ func newServer(t *testing.T, email string) *httptest.Server {
 
 func TestLogin(t *testing.T) {
 	srv := newServer(t, "ada@example.com")
-	c := New(Config{URL: srv.URL})
+	// Login is workspace scoped: the base URL names the workspace.
+	c := New(Config{URL: srv.URL + "/w/example.com/"})
 
 	me, err := c.Login("ada@example.com", testPassword)
 	if err != nil {
@@ -90,7 +91,7 @@ func TestWorkspaceBaseURL(t *testing.T) {
 
 func TestCreateTokenThenBearer(t *testing.T) {
 	srv := newServer(t, "ada@example.com")
-	c := New(Config{URL: srv.URL})
+	c := New(Config{URL: srv.URL + "/w/example.com/"})
 	if _, err := c.Login("ada@example.com", testPassword); err != nil {
 		t.Fatalf("login: %v", err)
 	}

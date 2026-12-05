@@ -64,9 +64,11 @@ func configPath(home string) string {
 func TestLogin(t *testing.T) {
 	home := loginHome(t)
 	srv := loginServer(t)
+	// Password login is workspace scoped, so --url names the workspace.
+	base := srv.URL + "/w/example.com"
 
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"login", "--url", srv.URL, "--email", "ada@example.com", "--password", loginPassword}, &stdout, &stderr)
+	code := run([]string{"login", "--url", base, "--email", "ada@example.com", "--password", loginPassword}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("exit %d, want 0 (stderr %q)", code, stderr.String())
 	}
@@ -96,7 +98,7 @@ func TestLogin(t *testing.T) {
 	if err := json.Unmarshal(b, &saved); err != nil {
 		t.Fatalf("decode config %q: %v", b, err)
 	}
-	if saved.URL != srv.URL || saved.Token == "" {
+	if saved.URL != base || saved.Token == "" {
 		t.Fatalf("saved config = %+v, want the server URL and a token", saved)
 	}
 
@@ -129,7 +131,7 @@ func TestLoginWrongPassword(t *testing.T) {
 	srv := loginServer(t)
 
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"login", "--url", srv.URL, "--email", "ada@example.com", "--password", "wrong"}, &stdout, &stderr)
+	code := run([]string{"login", "--url", srv.URL + "/w/example.com", "--email", "ada@example.com", "--password", "wrong"}, &stdout, &stderr)
 	if code != 1 {
 		t.Fatalf("exit %d, want 1", code)
 	}

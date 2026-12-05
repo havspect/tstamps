@@ -69,6 +69,7 @@ func setupTestServer(t *testing.T) (http.Handler, *Dependencies) {
 	deps := &Dependencies{
 		DB:                db,
 		UserRepo:          userRepo,
+		Identity:          auth.NewService(gormrepo.NewIdentityStore(db), gormrepo.NewOAuthGrantResolver(db, nil), clk),
 		Clock:             clk,
 		UserService:       userSvc,
 		ProjectService:    projectSvc,
@@ -198,7 +199,7 @@ func TestAuthSessionAndPersonalToken(t *testing.T) {
 	// 1. Test Login
 	loginBody := `{"email":"admin@acme.com","password":"secretpass123"}`
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(loginBody))
+	req := httptest.NewRequest(http.MethodPost, "/w/acme/api/v1/auth/login", strings.NewReader(loginBody))
 	req.Header.Set("Content-Type", "application/json")
 	handler.ServeHTTP(rec, req)
 

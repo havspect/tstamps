@@ -20,6 +20,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/havspect/tstamps/internal/audit"
+	"github.com/havspect/tstamps/internal/auth"
 	"github.com/havspect/tstamps/internal/clock"
 	"github.com/havspect/tstamps/internal/demo"
 	"github.com/havspect/tstamps/internal/entry"
@@ -41,9 +42,12 @@ const (
 )
 
 // Dependencies bundles the composition root inputs needed by the HTTP layer.
+// Identity is the only thing that decides who a caller is; a nil service leaves
+// every request anonymous.
 type Dependencies struct {
 	DB                *gorm.DB
 	UserRepo          *gormrepo.UserRepository
+	Identity          *auth.Service
 	Clock             clock.Clock
 	UserService       *user.Service
 	ProjectService    *project.Service
