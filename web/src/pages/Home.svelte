@@ -3,6 +3,8 @@
   import { router } from '../lib/router.svelte'
   import { demo } from '../lib/demo'
   import LegalLinks from '../lib/LegalLinks.svelte'
+  import '@awesome.me/webawesome/dist/components/button/button.js'
+  import '@awesome.me/webawesome/dist/components/page/page.js'
 </script>
 
 <svelte:head>

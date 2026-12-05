@@ -6,6 +6,7 @@
   import { currentWeek, deviceTimezone } from '../lib/format'
   import Button from '../lib/ui/Button.svelte'
   import Input from '../lib/ui/Input.svelte'
+  import '@awesome.me/webawesome/dist/components/scroller/scroller.js'
 
   type Entry = components['schemas']['EntryResponse']
   type Project = components['schemas']['ProjectResponse']

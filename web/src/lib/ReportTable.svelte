@@ -2,6 +2,7 @@
   import { formatDuration } from './format'
   import { driftOf } from './reports'
   import type { Bucket, ReportProject } from './reports'
+  import '@awesome.me/webawesome/dist/components/scroller/scroller.js'
 
   let {
     projects,

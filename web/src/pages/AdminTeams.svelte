@@ -5,6 +5,8 @@
   import type { components } from '../lib/api/schema'
   import Button from '../lib/ui/Button.svelte'
   import Input from '../lib/ui/Input.svelte'
+  import '@awesome.me/webawesome/dist/components/checkbox/checkbox.js'
+  import '@awesome.me/webawesome/dist/components/scroller/scroller.js'
 
   type Team = components['schemas']['TeamResponse']
   type User = components['schemas']['UserResponse']

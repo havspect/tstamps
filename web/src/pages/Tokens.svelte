@@ -4,6 +4,7 @@
   import { problemMessage } from '../lib/api'
   import Button from '../lib/ui/Button.svelte'
   import Input from '../lib/ui/Input.svelte'
+  import '@awesome.me/webawesome/dist/components/scroller/scroller.js'
 
   type PersonalToken = {
     id: number

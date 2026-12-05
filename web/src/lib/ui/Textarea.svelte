@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { HTMLTextareaAttributes } from 'svelte/elements'
+  import '@awesome.me/webawesome/dist/components/textarea/textarea.js'
 
   let {
     label,

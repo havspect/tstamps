@@ -7,6 +7,8 @@
   import Button from '../lib/ui/Button.svelte'
   import Input from '../lib/ui/Input.svelte'
   import Select from '../lib/ui/Select.svelte'
+  import '@awesome.me/webawesome/dist/components/option/option.js'
+  import '@awesome.me/webawesome/dist/components/scroller/scroller.js'
 
   type Vacation = components['schemas']['VacationResponse']
   type User = components['schemas']['UserResponse']

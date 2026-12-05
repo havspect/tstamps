@@ -7,6 +7,8 @@
   import Input from '../lib/ui/Input.svelte'
   import Select from '../lib/ui/Select.svelte'
   import { PROJECT_COLORS } from '../lib/colors'
+  import '@awesome.me/webawesome/dist/components/option/option.js'
+  import '@awesome.me/webawesome/dist/components/scroller/scroller.js'
 
   type Project = components['schemas']['ProjectResponse']
   type Team = components['schemas']['TeamResponse']
