@@ -5,6 +5,7 @@ import {
   monthRange,
   nextMonth,
   periodLabel,
+  planFromQuery,
   planRange,
   previousMonth,
   scaleFor,
@@ -67,6 +68,31 @@ describe('plan ranges', () => {
     expect(periodLabel('month', '2026-11-04')).toBe('November 2026')
     expect(periodLabel('quarter', '2026-11-04')).toBe('Q4 2026')
     expect(periodLabel('quarter', '2026-02-15')).toBe('Q1 2026')
+  })
+})
+
+describe('planFromQuery', () => {
+  const query = (search: string) => new URLSearchParams(search)
+
+  it('reads a period, a day and a view from the URL', () => {
+    expect(planFromQuery(query('period=week&day=2026-01-07&view=project'), '2026-12-03')).toEqual({
+      period: 'week',
+      day: '2026-01-07',
+      view: 'project',
+    })
+    expect(planFromQuery(query('period=quarter&day=2026-11-04'), '2026-12-03')).toEqual({
+      period: 'quarter',
+      day: '2026-11-04',
+      view: 'person',
+    })
+  })
+
+  it('falls back to next month, month and person', () => {
+    const fallback = { period: 'month', day: '2027-01-01', view: 'person' } as const
+    expect(planFromQuery(query(''), '2026-12-03')).toEqual(fallback)
+    expect(planFromQuery(query('period=decade&day=soon&view=team'), '2026-12-03')).toEqual(fallback)
+    // A day the calendar does not have cannot become a range.
+    expect(planFromQuery(query('day=2026-02-31'), '2026-12-03')).toEqual(fallback)
   })
 })
 

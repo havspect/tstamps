@@ -1,5 +1,8 @@
-// The demo shell carries its public sign-ins as a meta tag; other servers do
-// not, so every check below is simply "is this a demo".
+// The demo shell carries its public sign-ins, in the bootstrap or, for a server
+// that predates it, as a meta tag; other servers do not, so every check below is
+// simply "is this a demo".
+
+import { readBootstrap } from './bootstrap'
 
 export type DemoAccount = {
   email: string
@@ -19,6 +22,8 @@ export function parseAccounts(content: string | null | undefined): DemoAccount[]
 }
 
 function readAccounts(): DemoAccount[] {
+  const bootstrap = readBootstrap()
+  if (bootstrap?.demo) return bootstrap.demo
   if (typeof document === 'undefined') return []
   return parseAccounts(document.querySelector<HTMLMetaElement>('meta[name="tstamps-demo"]')?.content)
 }

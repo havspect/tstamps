@@ -8,6 +8,35 @@ export const workspaceBase = workspace ? `/w/${workspace[1]}` : ''
 
 export const api = createClient<paths>({ baseUrl: workspaceBase })
 
+// unauthorizedURN is the one answer that means the session is gone. Other 401s
+// carry their own URN: a wrong password on the change-password form, a rejected
+// device code. They leave the session alone.
+const unauthorizedURN = 'urn:tstamps:error:unauthorized'
+
+let unauthorized: (() => void) | null = null
+
+// watchUnauthorized registers the one listener for an ended session. main.ts
+// wires it to the session and the router, which keeps this module free of both
+// and leaves no import cycle.
+export function watchUnauthorized(handler: (() => void) | null): void {
+  unauthorized = handler
+}
+
+// checkSession hands a 401 with the unauthorized URN to the registered listener.
+// It reads a clone, so the caller still owns the response body. It is exported
+// so the client test can drive it without a network round trip.
+export async function checkSession(response: Response): Promise<void> {
+  if (response.status !== 401 || !unauthorized) return
+  const problem = (await response
+    .clone()
+    .json()
+    .catch(() => null)) as Problem | null
+  if (problem?.type === unauthorizedURN) unauthorized()
+}
+
+// Every response passes the guard; no caller has to remember a 401 branch.
+api.use({ onResponse: ({ response }) => checkSession(response) })
+
 // URNs are the stable part of a problem response; detail may be reworded.
 const urnMessages: Record<string, string> = {
   'invalid-credentials': 'Email or password is incorrect.',

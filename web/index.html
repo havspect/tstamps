@@ -9,8 +9,8 @@
       name="description"
       content="Tstamps is team time tracking where the plan and the log live in one place: plan the week, log it by dragging, and read the hours logged against the plan. Or let an agent log it. One Go binary, one SQLite database, yours to run."
     />
-    <!-- vite-ignore: href="/" is a route, not a file to bundle; it stays as written. -->
-    <link rel="canonical" href="/" vite-ignore />
+    <!-- vite-ignore: the canonical href is the request origin stamped by the Go shell, not a file to bundle. -->
+    <link rel="canonical" href="{{.Origin}}/" vite-ignore />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Tstamps" />
     <meta property="og:title" content="Tstamps — plan it, drag it, read it" />
@@ -18,15 +18,15 @@
       property="og:description"
       content="Plan the week, log it by dragging, read the hours logged against the plan — or let an agent log it. One Go binary, one SQLite database, yours to run."
     />
-    <meta property="og:url" content="/" />
-    <meta property="og:image" content="/screenshots/timeline.webp" />
+    <meta property="og:url" content="{{.Origin}}/" />
+    <meta property="og:image" content="{{.Origin}}/screenshots/timeline.webp" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Tstamps — plan it, drag it, read it" />
     <meta
       name="twitter:description"
       content="Plan the week, log it by dragging, read the hours logged against the plan — or let an agent log it. One Go binary, one SQLite database, yours to run."
     />
-    <meta name="twitter:image" content="/screenshots/timeline.webp" />
+    <meta name="twitter:image" content="{{.Origin}}/screenshots/timeline.webp" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <script type="application/ld+json">
       {
@@ -77,6 +77,7 @@
         ]
       }
     </script>
+    {{.Head}}
   </head>
   <body>
     <noscript>
@@ -111,5 +112,6 @@
     </noscript>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
+    <script type="application/json" id="tstamps-bootstrap">{{.Bootstrap}}</script>
   </body>
 </html>

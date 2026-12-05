@@ -1,23 +1,34 @@
 import { mount } from 'svelte'
 import '@awesome.me/webawesome/dist/styles/webawesome.css'
-import '@awesome.me/webawesome/dist/components/badge/badge.js'
-import '@awesome.me/webawesome/dist/components/button/button.js'
-import '@awesome.me/webawesome/dist/components/callout/callout.js'
-import '@awesome.me/webawesome/dist/components/checkbox/checkbox.js'
-import '@awesome.me/webawesome/dist/components/dialog/dialog.js'
+// Icons are registered here because the shell and the homepage draw them on
+// first paint. Component modules are imported by the file that renders the tag,
+// so a page chunk carries its own element definitions.
 import '@awesome.me/webawesome/dist/components/icon/icon.js'
 import { registerIconLibrary } from '@awesome.me/webawesome/dist/components/icon/library.js'
 import { icons as systemIcons } from '@awesome.me/webawesome/dist/components/icon/library.system.js'
-import '@awesome.me/webawesome/dist/components/input/input.js'
-import '@awesome.me/webawesome/dist/components/option/option.js'
-import '@awesome.me/webawesome/dist/components/page/page.js'
-import '@awesome.me/webawesome/dist/components/scroller/scroller.js'
-import '@awesome.me/webawesome/dist/components/select/select.js'
-import '@awesome.me/webawesome/dist/components/tag/tag.js'
-import '@awesome.me/webawesome/dist/components/textarea/textarea.js'
-import '@awesome.me/webawesome/dist/components/toast/toast.js'
 import './app.css'
+import { watchUnauthorized } from './lib/api'
+import { router } from './lib/router.svelte'
+import { session } from './lib/session.svelte'
+import { notify } from './lib/toast'
 import App from './App.svelte'
+
+// A session can end while the app is open: it expires, an admin signs the user
+// out, or a demo reset wipes it. Without this, every later call shows the raw
+// problem text under a header that still names the user. Signing out here sends
+// the reader back to the same screen after a fresh sign-in.
+watchUnauthorized(() => {
+  if (!session.user) return
+  session.expire()
+  // Only a hosted server has a workspace to name, and its root has no page to
+  // return to, so that one case asks for the workspace instead.
+  const target =
+    router.hosted && router.base === ''
+      ? '/login'
+      : `/login?next=${encodeURIComponent(router.path + router.search)}`
+  router.navigate(target, { replace: true })
+  notify('Your session ended. Sign in again.', { variant: 'warning' })
+})
 
 const extraIcons: Record<string, string> = {
   'arrow-right':

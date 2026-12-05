@@ -29,7 +29,7 @@ const notBuilt = `<!doctype html>
 
 // Handler answers every path with the not-built page. The API is mounted
 // separately, so this never sees /api requests.
-func Handler() http.Handler { return notBuiltHandler() }
+func Handler(_ ...Options) http.Handler { return notBuiltHandler() }
 
 // HostedHandler has no embedded shell to mark; the host still routes normally.
 func HostedHandler(_ ...Options) http.Handler { return notBuiltHandler() }

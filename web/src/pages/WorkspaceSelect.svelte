@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
   import Input from '../lib/ui/Input.svelte'
   import Button from '../lib/ui/Button.svelte'
+  import '@awesome.me/webawesome/dist/components/callout/callout.js'
 
   let slug = $state('')
   let error = $state('')

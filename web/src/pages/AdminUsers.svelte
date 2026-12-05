@@ -5,6 +5,7 @@
   import type { components } from '../lib/api/schema'
   import Button from '../lib/ui/Button.svelte'
   import Input from '../lib/ui/Input.svelte'
+  import '@awesome.me/webawesome/dist/components/scroller/scroller.js'
 
   type User = components['schemas']['UserResponse']
   type Notice = { who: string; password: string }

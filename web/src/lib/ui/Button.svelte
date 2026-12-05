@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import type { HTMLButtonAttributes } from 'svelte/elements'
+  import '@awesome.me/webawesome/dist/components/button/button.js'
 
   let {
     variant = 'primary',

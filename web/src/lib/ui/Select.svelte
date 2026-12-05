@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import type { HTMLSelectAttributes } from 'svelte/elements'
+  import '@awesome.me/webawesome/dist/components/select/select.js'
+  import '@awesome.me/webawesome/dist/components/option/option.js'
 
   let {
     label,

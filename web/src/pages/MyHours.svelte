@@ -20,6 +20,7 @@
     csvHref,
     pivot,
     presetRange,
+    rangeFromQuery,
     summarize,
     type BucketBy,
     type RangePreset,
@@ -29,6 +30,7 @@
   import Button from '../lib/ui/Button.svelte'
   import Input from '../lib/ui/Input.svelte'
   import Select from '../lib/ui/Select.svelte'
+  import '@awesome.me/webawesome/dist/components/option/option.js'
 
   Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend)
 
@@ -36,16 +38,24 @@
 
   const user = session.user
   const zone = deviceTimezone()
-  const start = presetRange('this-week', zone)
+  // The range lives in the URL, so a reload, a shared link and the back button
+  // show the same hours. The user is always the session user and never part of
+  // the URL. Read the filters once on creation; the effect below re-reads them
+  // when history moves under the page.
+  const initial = rangeFromQuery(router.query(), zone)
 
-  let preset = $state<RangePreset>('this-week')
-  let from = $state(start.from)
-  let to = $state(start.to)
-  let by = $state<BucketBy>(start.by)
+  let preset = $state<RangePreset>(initial.preset)
+  let from = $state(initial.from)
+  let to = $state(initial.to)
+  let by = $state<BucketBy>(initial.by)
   let rows = $state<ReportRow[]>([])
   let projects = $state<Project[]>([])
   let loading = $state(true)
   let error = $state('')
+
+  // appliedSearch is the query string this page last read or wrote. It keeps the
+  // query effect from reloading the view the page itself just changed.
+  let appliedSearch = router.search
 
   let canvas = $state<HTMLCanvasElement>()
   let chart: Chart | undefined
@@ -91,13 +101,50 @@
 
   function choosePreset(value: string) {
     preset = value as RangePreset
-    if (preset === 'custom') return
+    if (preset === 'custom') {
+      writeQuery()
+      return
+    }
     const range = presetRange(preset, zone)
     from = range.from
     to = range.to
     by = range.by
+    writeQuery()
     void load()
   }
+
+  // writeQuery puts the range in the URL. A named preset keeps the dates out of
+  // it: the preset is relative to today, so the reader gets their own week.
+  function writeQuery(): void {
+    router.setQuery({
+      preset,
+      by,
+      from: preset === 'custom' ? from : null,
+      to: preset === 'custom' ? to : null,
+    })
+    appliedSearch = router.search
+  }
+
+  // readQuery copies the URL onto the state. Values the page cannot use are
+  // dropped, and the caller writes the result back so the URL stays truthful.
+  function readQuery(): void {
+    const next = rangeFromQuery(router.query(), zone)
+    preset = next.preset
+    from = next.from
+    to = next.to
+    by = next.by
+  }
+
+  // Back and forward change the URL under the page. The page's own filter
+  // changes are already applied, and a move to another screen leaves that
+  // screen's URL alone, so both cases return without a reload.
+  $effect(() => {
+    const current = router.search
+    if (router.path !== '/my-hours' || current === appliedSearch) return
+    readQuery()
+    writeQuery()
+    void load()
+  })
 
   // The chart is the table's other face: same buckets, same project order, so
   // the legend reads down the table rows.
@@ -152,6 +199,7 @@
   onDestroy(() => chart?.destroy())
 
   onMount(() => {
+    writeQuery()
     void load()
   })
 </script>
@@ -188,13 +236,13 @@
   </dl>
 {/if}
 
-<form class="toolbar" onsubmit={(event) => { event.preventDefault(); void load() }}>
+<form class="toolbar" onsubmit={(event) => { event.preventDefault(); writeQuery(); void load() }}>
   <div class="field">
     <span class="field-label">Group by</span>
     <div class="tabs" role="group" aria-label="Group by">
-      <Button variant="secondary" active={by === 'day'} onclick={() => { by = 'day'; void load() }}>Day</Button>
-      <Button variant="secondary" active={by === 'week'} onclick={() => { by = 'week'; void load() }}>Week</Button>
-      <Button variant="secondary" active={by === 'month'} onclick={() => { by = 'month'; void load() }}>Month</Button>
+      <Button variant="secondary" active={by === 'day'} onclick={() => { by = 'day'; writeQuery(); void load() }}>Day</Button>
+      <Button variant="secondary" active={by === 'week'} onclick={() => { by = 'week'; writeQuery(); void load() }}>Week</Button>
+      <Button variant="secondary" active={by === 'month'} onclick={() => { by = 'month'; writeQuery(); void load() }}>Month</Button>
     </div>
   </div>
   <Select
