@@ -33,7 +33,10 @@
   const isAdmin = user?.is_admin ?? false
   const isLead = user?.memberships?.some((member) => member.role === 'lead') ?? false
   const canEdit = isAdmin || isLead
-  const zone = deviceTimezone()
+  // The default month follows the caller's profile zone, the same clock the
+  // server reads, so a device in another zone cannot land the board on a
+  // different month than the API would have chosen.
+  const zone = user?.timezone || deviceTimezone()
   const today = todayIn(zone)
   // The board's view lives in the URL, so a reload, a copied link and the back
   // button show the same period, day and view. Read it once when the page is
