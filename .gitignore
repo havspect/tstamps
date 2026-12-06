@@ -18,3 +18,4 @@ deploy/legal/demo/privacy.html
 
 # Local worktrees, created by the agent harness.
 .worktrees/
+.codegraph/
