@@ -191,3 +191,7 @@ _Avoid_: history, changelog, activity, version
 **Audit log**:
 The append-only list of audit events, read by admins. It is not a feed and not a backup.
 _Avoid_: history, activity feed, changelog
+
+**Skill**:
+The instructions an agent reads before it works, served by the server itself as MCP resources: the SKILL.md at `skill://tstamps/SKILL.md` and the references beside it. It describes the tools; it does not grant what the tools and the token forbid.
+_Avoid_: prompt, plugin, tool description

@@ -1,5 +1,9 @@
 # Agent skills live in their own repository, as a plugin
 
+Status: superseded by [ADR-0026](0026-the-skill-ships-in-the-mcp-server.md). The
+skill text now lives in this repository and is served by the MCP server; the
+rest of this record explains the plugin layout it replaced.
+
 The `tstamps` agent skill is published from `havspect/tstamps-skills` as a plugin: a root `plugin.json`, the skill at `skills/tstamps/SKILL.md` with its `mcp.json` and `references/`, and an `apm.yml` carrying `dependencies: {}` so `apm pack` emits a plugin bundle. Amp installs the same directory with `amp skill add havspect/tstamps-skills/skills/tstamps --global`.
 
 Why: this repo's root already holds `.agents/skills/` — our own development skills, pinned in `skills-lock.json` — so pointing an agent install at it would ship those too. A plugin repository keeps the installed thing small, installable without cloning an AGPL Go project, and releasable between binary versions, and the plugin layout is what makes `apm pack` produce a bundle and what `apm install` and `gh skill install` deploy into `.agents/skills/` for the harnesses that read it.
