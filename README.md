@@ -1,3 +1,10 @@
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="web/public/favicon.svg">
+    <img src="web/public/logo.svg" alt="Tstamps" width="48" height="48">
+  </picture>
+</p>
+
 # Tstamps
 
 **Team time tracking: log time by dragging on a timeline; whoever needs the

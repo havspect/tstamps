@@ -59,6 +59,7 @@ test('homepage introduces the product and links to sign in', async ({ page }) =>
 test('the manual is public at /docs', async ({ page }) => {
   await page.goto('/docs/')
   await expect(page.getByRole('heading', { level: 1, name: 'Tstamps' })).toBeVisible()
+  await shot(page, 'docs')
   await page.getByRole('link', { name: 'CLI reference' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'CLI reference' })).toBeVisible()
   await expect(page.locator('label[data-title="Linux"]').first()).toBeVisible()

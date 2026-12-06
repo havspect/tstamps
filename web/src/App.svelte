@@ -8,6 +8,7 @@
   import { notify } from './lib/toast'
   import { demo } from './lib/demo'
   import Link from './lib/Link.svelte'
+  import Logo from './lib/Logo.svelte'
   import LegalLinks from './lib/LegalLinks.svelte'
   import Button from './lib/ui/Button.svelte'
   // The public homepage is the landing page: keep it in the initial chunk so it
@@ -191,7 +192,10 @@
     </div>
   {/if}
   <header class="app-bar">
-    <Link href={user ? '/timeline' : '/'} class="brand">Tstamps</Link>
+    <Link href={user ? '/timeline' : '/'} class="brand">
+      <Logo size={20} />
+      <span>Tstamps</span>
+    </Link>
     {#if user && !session.mustChangePassword}
       <nav>
         <Link href="/timeline">Timeline</Link>

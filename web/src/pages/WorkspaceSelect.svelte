@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
   import Input from '../lib/ui/Input.svelte'
   import Button from '../lib/ui/Button.svelte'
+  import Logo from '../lib/Logo.svelte'
   import '@awesome.me/webawesome/dist/components/callout/callout.js'
 
   let slug = $state('')
@@ -56,6 +57,10 @@
 
 {#if !checking}
 <form class="auth" onsubmit={submit}>
+  <a class="auth-brand" href="/">
+    <Logo size={20} />
+    <span>Tstamps</span>
+  </a>
   <h1>Open your workspace</h1>
   {#if error}
     <wa-callout variant="danger" role="alert">{error}</wa-callout>

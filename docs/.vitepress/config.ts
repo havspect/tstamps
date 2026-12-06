@@ -13,6 +13,7 @@ export default defineConfig({
   head: [['link', { rel: 'icon', href: '/docs/favicon.svg', type: 'image/svg+xml' }]],
   ignoreDeadLinks: [/^\/api\//],
   themeConfig: {
+    logo: { src: '/logo.svg', alt: '' },
     nav: [
       { text: 'Guide', link: '/' },
       { text: 'API reference', link: '../api/v1/docs' },

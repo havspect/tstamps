@@ -52,3 +52,8 @@
   display: table;
   width: 100%;
 }
+
+.VPNavBarTitle .logo {
+  height: 22px;
+  margin-right: 8px;
+}
