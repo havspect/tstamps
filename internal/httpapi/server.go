@@ -143,9 +143,9 @@ func New(deps Dependencies) http.Handler {
 
 	// MCP Streamable HTTP handler
 	if deps.MCPHandler != nil {
-		topMux.Handle("/mcp", s.withAccessLog(s.withAuth(deps.MCPHandler)))
-		topMux.Handle("/api/v1/mcp", s.withAccessLog(s.withAuth(deps.MCPHandler)))
-		apiMux.Handle("/mcp", deps.MCPHandler)
+		topMux.Handle("/mcp", s.withAccessLog(s.withAuth(s.withMCPChallenge(deps.MCPHandler))))
+		topMux.Handle("/api/v1/mcp", s.withAccessLog(s.withAuth(s.withMCPChallenge(deps.MCPHandler))))
+		apiMux.Handle("/mcp", s.withMCPChallenge(deps.MCPHandler))
 	}
 
 	// API routes subtree
@@ -178,7 +178,8 @@ func New(deps Dependencies) http.Handler {
 			if slug != "" && deps.DB != nil {
 				var ws gormrepo.Workspace
 				if err := deps.DB.Where("slug = ?", slug).First(&ws).Error; err == nil {
-					r2 := r.Clone(gormrepo.WithWorkspaceID(r.Context(), ws.ID))
+					ctx := WithWorkspaceSlug(gormrepo.WithWorkspaceID(r.Context(), ws.ID), ws.Slug)
+					r2 := r.Clone(ctx)
 					r2.URL.Path = "/.well-known/oauth-authorization-server"
 					topMux.ServeHTTP(w, r2)
 					return
@@ -194,7 +195,8 @@ func New(deps Dependencies) http.Handler {
 			if slug != "" && deps.DB != nil {
 				var ws gormrepo.Workspace
 				if err := deps.DB.Where("slug = ?", slug).First(&ws).Error; err == nil {
-					r2 := r.Clone(gormrepo.WithWorkspaceID(r.Context(), ws.ID))
+					ctx := WithWorkspaceSlug(gormrepo.WithWorkspaceID(r.Context(), ws.ID), ws.Slug)
+					r2 := r.Clone(ctx)
 					r2.URL.Path = "/.well-known/oauth-protected-resource"
 					topMux.ServeHTTP(w, r2)
 					return
