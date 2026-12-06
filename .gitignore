@@ -15,3 +15,6 @@ web/playwright-report/
 # The operator's own legal pages, never committed.
 deploy/legal/demo/imprint.html
 deploy/legal/demo/privacy.html
+
+# Local worktrees, created by the agent harness.
+.worktrees/
