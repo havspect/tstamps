@@ -511,18 +511,17 @@ func TestPlanTools(t *testing.T) {
 	}
 }
 
-func TestGetPlanDefaultsToNextMonth(t *testing.T) {
+// The tool passes the dates through, so the module that owns the default
+// answers it once for every transport.
+func TestGetPlanLeavesTheDefaultToTheBackend(t *testing.T) {
 	api := &fakeAPI{}
 	cs := connectTestClient(t, api)
 
 	if res := call(t, cs, "get_plan", nil); res.IsError {
 		t.Fatalf("get_plan failed: %s", toolError(t, res))
 	}
-	now := time.Now().UTC()
-	wantFrom := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.UTC).Format(dateLayout)
-	wantTo := time.Date(now.Year(), now.Month()+2, 1, 0, 0, 0, 0, time.UTC).Format(dateLayout)
-	if api.planQ.From != wantFrom || api.planQ.To != wantTo {
-		t.Errorf("get_plan query = %+v, want %s to %s", api.planQ, wantFrom, wantTo)
+	if api.planQ.From != "" || api.planQ.To != "" {
+		t.Errorf("get_plan query = %+v, want no dates", api.planQ)
 	}
 }
 

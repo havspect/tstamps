@@ -256,6 +256,26 @@ func TestServicesAPIListEntriesDefaultsToThisWeek(t *testing.T) {
 	}
 }
 
+// A board the caller did not date covers the month after this one in the
+// caller's own zone, the range the REST board defaults to.
+func TestServicesAPIPlanDefaultsToCallersMonth(t *testing.T) {
+	api, users, _, _, _, _, plans := servicesWith()
+	users.profile = &user.Profile{User: user.User{ID: 1, Timezone: "Pacific/Kiritimati"}}
+	plans.board = &plan.Board{}
+
+	before := time.Now()
+	if _, err := api.Plan(apitypes.PlanQuery{}); err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	after := time.Now()
+	wantFromA, wantToA := plan.DefaultRange(before, "Pacific/Kiritimati")
+	wantFromB, wantToB := plan.DefaultRange(after, "Pacific/Kiritimati")
+	from, to := plans.filter.From, plans.filter.To
+	if (!from.Equal(wantFromA) || !to.Equal(wantToA)) && (!from.Equal(wantFromB) || !to.Equal(wantToB)) {
+		t.Errorf("default range = %s to %s, want caller month %s to %s", from, to, wantFromA, wantToA)
+	}
+}
+
 func TestServicesAPIListEntriesRejectsHalfARange(t *testing.T) {
 	api, _, _, _, _, _, _ := servicesWith()
 	if _, err := api.ListEntries(apitypes.EntryQuery{From: "2026-10-01"}); err == nil {
