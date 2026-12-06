@@ -55,11 +55,12 @@ plans(id, user_id, project_id, week_start, hours, created_at, updated_at)     un
 vacations(id, user_id, start_date, end_date, start_hours, end_hours, note, created_at, updated_at)
 user_week_hours(id, user_id, week_start, hours, created_at, updated_at)       unique(user_id, week_start)
 sessions(id, user_id, token_hash, expires_at, created_at)
-api_tokens(id, user_id, name, token_hash, created_at, last_used_at, revoked_at)
-audit_events(id, at, actor_user_id, actor_token_id, actor_role, action, target_type, target_id, changes)
+api_tokens(id, user_id, name, token_hash, expires_at, client_id, scopes, created_at, last_used_at, revoked_at)
+audit_log(id, at, actor_user_id, actor_token_id, actor_client_id, actor_grant_id, actor_role, action, target_type, target_id, changes, created_at)
+server_secrets, o_auth_clients, o_auth_codes, o_auth_access_tokens, o_auth_refresh_tokens, o_auth_device_codes
 ```
 
-Every tenant row (`users` through `audit_events`) also carries `workspace_id`, and unique keys such as email are composite with it. `workspaces` and `pending_signups` are server-wide; a pending signup belongs to no workspace until its link is submitted.
+Every tenant row also carries `workspace_id`, and unique keys such as email are composite with it. `workspaces`, `pending_signups` and `server_secrets` are server-wide; a pending signup belongs to no workspace until its link is submitted.
 
 Rules the store enforces, with tests:
 
@@ -80,7 +81,7 @@ Rules the store enforces, with tests:
 - A week that has ended, measured in the planned person's timezone, refuses plan writes (`422 plan-week-frozen`). Current and future weeks accept them.
 - A plan is never an entry: it does not appear in a report, a CSV export, a timeline or an entry list.
 - A lead may plan people of a team they lead onto a project of a team they lead, but on nobody else's project or person. A member may write no plan at all.
-- A cell may only name a project of the planned person's teams, an admin included (`422`, "the project is not in this person's teams"). Zero hours still deletes a cell that breaks the rule, and seed and repeat skip such a cell ([ADR-0023](./adr/0023-plan-only-on-the-persons-teams.md)).
+- A cell may only name a project of the planned person's teams, an admin included (`422`, "the project is not in this person's teams"). Zero hours still deletes a cell that breaks the rule, and seed and repeat skip such a cell ([ADR-0026](./adr/0026-plan-only-on-the-persons-teams.md)).
 - Every plan cell write, including each cell a seed or repeat fills, is an audit event committed with it, because the write rests on a role rather than on ownership ([ADR-0013](./adr/0013-audit-role-actions.md)).
 - `users.weekly_hours` is `0–168`, defaults to 40, and only an admin changes it.
 - A vacation is an inclusive range of plain dates owned by one user, at most 366 days long, with `start_hours` on its first date and `end_hours` on its last. A one-day vacation uses only `start_hours`. Only Monday-to-Friday time counts: each working day between the edges removes `weekly_hours / 5`, the edges remove their own hours, and the week's capacity is the weekly hours minus those hours, rounded to the nearest hour and never below zero. Edge hours are above zero and at most one working day, in 0.1-hour steps; a weekend edge stores zero. Weekends and public holidays never count. A new range that overlaps an existing one for the same person is `409 vacation-overlap`; the user deletes or re-adds instead of editing. Only the owner adds or deletes; a lead reads their teams' vacations and an admin reads every vacation. A vacation is not an entry and does not appear in a report, CSV, timeline or entry list, and changing one is not an audit event.
@@ -97,11 +98,11 @@ All instants are UTC. Each entry stores the IANA timezone it was logged in; days
 - Each query fetches entries overlapping `[from−14h, to+14h)` in UTC, then buckets and splits them in Go.
 - Buckets are `week` (ISO, Monday start), `day` (the entry's local date), `month` (the entry's local calendar month), or `none` (whole range).
 - A 12-hour entry crossing local midnight becomes two rows, and their seconds still sum to 12h across DST shifts.
-- An entry's `timezone` is an IANA name the server knows; creating one without it (including `POST /timer/start`) is a `422`. `PATCH /entries/{id}` may correct it.
+- An entry's `timezone` is an IANA name the server knows. Creating one without it (including `POST /timer/start`) is allowed: it defaults to the caller's profile zone, then `UTC`. `PATCH /entries/{id}` validates the name and may correct it.
 - Reports include hours on archived projects, labelled as archived. They exclude deleted entries.
 - A report returns only the rows the caller may read: an admin everything, a lead the projects of the teams they lead plus their own entries, a member their own entries only. A filter the caller sends may narrow that scope, never widen it.
 
-A plan is the forward-looking twin and is not a report: how many hours a person will spend on a project in one ISO week. Week boundaries are Mondays stored as dates; a week is frozen once its last day has passed in the planned person's timezone. Seeding reads a past month's logged hours per person and project and splits them evenly across the target month's weeks, rounded to the nearest hour; repeating copies one week's plan into the following weeks. Both fill empty cells only and report what they skipped.
+A plan is the forward-looking twin and is not a report: how many hours a person will spend on a project in one ISO week. Week boundaries are Mondays stored as dates; a week is frozen from the following Monday at midnight in the planned person's timezone. Seeding reads a past month's logged hours per person and project and splits them evenly across the target month's weeks, rounded to the nearest hour; repeating copies one week's plan into the following weeks. Both fill empty cells only and report what they skipped.
 
 CSV export is the detail behind the table: one row per entry per local day.
 
@@ -117,7 +118,7 @@ date,iso_week,user,email,team,project,timezone,start,end,seconds,note
 Errors are RFC 9457 problem+json. The stable machine-readable code lives in the `type` URI, not in prose:
 
 ```json
-{"type":"urn:tstamps:error:timer-already-running","title":"Conflict","status":409,"detail":"Nadia already has a running entry.","instance":"/api/v1/timer/start"}
+{"type":"urn:tstamps:error:timer-already-running","title":"Conflict","status":409,"detail":"Nadia already has a running entry."}
 ```
 
 | Method | Path | Purpose |
@@ -136,9 +137,10 @@ Errors are RFC 9457 problem+json. The stable machine-readable code lives in the 
 | PUT | `/teams/{id}/members` | admin: replace membership list `[{user_id, role}]` |
 | GET/POST | `/projects` | list / create (lead for own team, admin) |
 | PATCH | `/projects/{id}` | name, color, archive; team only while it has no entries |
+| DELETE | `/projects/{id}` | archive |
 | POST | `/projects/{id}/restore` | admin |
-| GET | `/entries?from&to[&user_id]` | range query, default current week, max 366 days |
-| POST | `/entries` | create a finished entry; `timezone` required |
+| GET | `/entries?from&to[&user_id][&project_id][&include_deleted]` | range query, default current week; `include_deleted` is admin only |
+| POST | `/entries` | create a finished entry |
 | PATCH | `/entries/{id}` | move, retime, re-project, re-note, correct `timezone` |
 | DELETE | `/entries/{id}` | soft delete |
 | POST | `/entries/{id}/restore` | admin |
@@ -155,22 +157,35 @@ Errors are RFC 9457 problem+json. The stable machine-readable code lives in the 
 | GET/POST | `/vacations[?user_id]` | list readable vacations, or add the caller's own `{start_date, end_date, start_hours, end_hours?, note}`; `end_hours` is omitted for a one-day vacation |
 | DELETE | `/vacations/{id}` | remove one of the caller's own vacations |
 | GET | `/audit?from&to[&actor_user_id][&action][&target_type][&target_id][&limit]` | admin: role-based actions, newest first |
+| POST | `/oauth/register` | register an OAuth client |
+| GET/POST | `/oauth/authorize` | read the consent request / approve or deny it |
+| POST | `/oauth/token` | exchange a code or refresh token for tokens |
+| POST | `/oauth/revoke` | revoke an access or refresh token and the tokens minted under its grant |
+| POST | `/auth/device` | start device authorization; returns `device_code` and `user_code` |
+| POST | `/auth/device/token` | poll a device code for tokens |
+| POST | `/auth/device/verify` | approve or deny a device code |
+| GET | `/.well-known/oauth-authorization-server` | OAuth 2.1 authorization-server metadata |
+| GET | `/.well-known/oauth-protected-resource` | protected-resource metadata for `/mcp` |
+| GET/DELETE | `/me/oauth/grants[/{id}]` | list / revoke the caller's OAuth grants |
+| GET/POST/DELETE | `/mcp` | MCP over Streamable HTTP |
 | GET | `/healthz` | database reachability + schema version |
 | GET | `/openapi.json` | OpenAPI 3.1 document, generated from handlers |
 | GET | `/docs` | browsable API reference |
 
-The root `/healthz`, outside the workspace prefix, only pings the database.
+The same `/healthz` handler answers at the root, outside the workspace prefix, and under `/w/{slug}`; it reports database reachability and the schema version.
 
-Four more routes answer at the root, before any workspace is selected, so they are not in the per-workspace OpenAPI document:
+These routes answer at the root, before any workspace is selected. The five signup routes are Huma operations and appear in the per-workspace OpenAPI document; `GET /api/v1/workspace` is the only root route that does not.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/v1/workspace` | `{slug}` when exactly one workspace exists, otherwise `{"slug":""}`; lets the SPA skip the prompt |
+| POST | `/api/v1/signup/validate-slug` | `{slug}`: `{valid, error?}` for a proposed workspace slug |
 | POST | `/api/v1/signup` | `{email}`: send the verification link; `202` for a well-formed address |
 | GET | `/api/v1/signup/verify?token=...` | the address the link was sent to; does not consume it |
-| POST | `/api/v1/signup/verify` | `{token, slug, name, password}`: create the workspace and its first admin, set a session cookie |
+| POST | `/api/v1/signup/complete` | `{token, slug, name, password}`: create the workspace and its first admin, set a session cookie |
+| POST | `/api/v1/signup/verify` | the same body as `/signup/complete` |
 
-They exist only when self-service signup is configured; otherwise each answers `503 urn:tstamps:error:unavailable`. Sending is limited to five per hour per IP (`429 urn:tstamps:error:rate-limited`), because that step mails an arbitrary address. A token is single use and never expires; an unknown or used one is `404 urn:tstamps:error:invalid-token`. Both POSTs require a same-origin `Origin`. The address is lowercased before it is stored or sent. A mail failure is `502 urn:tstamps:error:email-failed` and leaves no usable link.
+The signup routes exist only when self-service signup is configured; otherwise each answers `503 urn:tstamps:error:unavailable`. Sending is limited to five per hour per IP (`429 urn:tstamps:error:rate-limited`), because that step mails an arbitrary address. A token is single use and never expires; an unknown or used one is `404 urn:tstamps:error:invalid-token`. Both POSTs require a same-origin `Origin`. The address is lowercased before it is stored or sent. A mail failure is `502 urn:tstamps:error:email-failed` and leaves no usable link.
 
 Authentication: `POST /auth/login` returns an opaque session token in an `HttpOnly`, `SameSite=Lax` cookie, 30-day fixed expiry, stored hashed. The cookie is named `__Host-tstamps_session` and marked `Secure` when the request arrives over TLS or with `X-Forwarded-Proto: https`; over plain http it is `tstamps_session` without `Secure`, because browsers reject the `__Host-` prefix there. Production therefore sits behind a TLS-terminating proxy, bound to localhost. Every other request may instead send `Authorization: Bearer ts_...`. Tokens are shown once at creation, stored as SHA-256, and act as the owning user. Login is rate limited per IP in memory. A user with `must_change_password` can authenticate but is confined to the three endpoints listed in the rules above.
 
@@ -178,7 +193,7 @@ The selected workspace is resolved from `/w/{slug}` before authentication, and c
 
 Mutations over the cookie require a same-origin `Origin` header. There is no CORS: the SPA is served from the same origin.
 
-Every workspace API request writes one structured log line to stderr (method, path without query, status, duration, bytes, remote IP, user id when authenticated). The host-level signup requests and the SPA are not logged. `TSTAMPS_LOG_LEVEL` or `--log-level` sets the minimum level; the default is `info`.
+Every workspace API request writes one structured log line to stderr (method, path without query, status, duration, bytes, remote IP, user id when authenticated). Signup requests are logged too, through `/api/`; the SPA is not. `TSTAMPS_LOG_LEVEL` or `--log-level` sets the minimum level; the default is `info`.
 
 Actions that spend authority over other people's data are audited separately; see [Audit log](#audit-log).
 
@@ -256,7 +271,7 @@ Production is one VM: `tstamps-server` under systemd, Caddy terminating TLS on t
 
 - **Backup** — `tstamps-server backup [--db path] <destination>` writes a consistent snapshot of the one database with SQLite's `VACUUM INTO`. The destination is a new file, written mode `0600`, published only when the snapshot succeeds. The snapshot is a single point in time for every workspace. It is safe while the server is running and refuses an existing destination, so a date-stamped name never overwrites yesterday. The deploy timer runs it nightly and keeps 14 days. Operators copy that file off the box; a backup on the same disk is not a backup.
 - **Restore** — stop the server, replace the database file, remove stale `-wal`/`-shm`, start the server. `AutoMigrate` runs once at boot for every workspace. Restore is verified by `/healthz` and one report read. It restores every workspace together: there is no per-workspace restore or export command.
-- **Schema version** — the applied version is stored in `PRAGMA user_version`; a workspace's `/w/{slug}/healthz` reports it, and the root `/healthz` only checks reachability. A binary refuses a database written by a newer schema; there is no downgrade path, restore the backup instead.
+- **Schema version** — the applied version is stored in `PRAGMA user_version`; one `/healthz` handler answers at the root and under `/w/{slug}` and reports it in both. A binary refuses a database written by a newer schema; there is no downgrade path, restore the backup instead.
 - **Retention** — logged hours are the company's timekeeping record. A leaver is deactivated, not deleted; their entries stay visible. Erasing a person means erasing the workspace. There is no per-user erasure in v1. Deleting a workspace is a transaction across its rows, not removing a file, and stays out of scope until a command exists.
 - **Self-service signup** — off unless the server has `--email-api-key`, `--email-from` and `--public-url` (and optionally `--email-api-url`), which makes it an email dependency on Resend's API. Pending signups are rows in the same database, keyed by the token hash and holding only the address; they never expire, belong to no workspace, and are claimed by deleting the row when the form is submitted. Until then nothing is created, so an unverified address cannot make a workspace. An operator still cannot suspend or delete a workspace from the app.
 - **Demo mode** — `--demo` seeds one fictional `demo` workspace and rebuilds it in a single transaction at the top of every hour; visitors share its published accounts and may change anything. It refuses a database holding any other workspace and refuses the signup flags, and its `robots.txt` disallows crawling. A demo is not a Trial: there is no billing, suspension or per-visitor isolation.
