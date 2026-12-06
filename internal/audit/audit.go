@@ -39,3 +39,10 @@ type Repository interface {
 	Record(ctx context.Context, e *AuditEvent) error
 	Query(ctx context.Context, filter QueryFilter) ([]AuditEvent, error)
 }
+
+// Recorder records one audit event. Service is its only writer. A caller
+// records inside the transaction that carries its mutation and returns the
+// error, so the event commits or rolls back with the row it describes.
+type Recorder interface {
+	Record(ctx context.Context, action, targetType string, targetID uint, changes any) error
+}

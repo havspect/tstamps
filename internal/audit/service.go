@@ -11,11 +11,14 @@ import (
 	"github.com/havspect/tstamps/internal/clock"
 )
 
-// Service coordinates audit event creation and access control.
+// Service coordinates audit event creation and access control. It is the only
+// writer of audit events.
 type Service struct {
 	repo  Repository
 	clock clock.Clock
 }
+
+var _ Recorder = (*Service)(nil)
 
 // New creates a new audit Service.
 func New(repo Repository, clk clock.Clock) *Service {
@@ -30,6 +33,16 @@ func New(repo Repository, clk clock.Clock) *Service {
 
 // Record creates and appends an AuditEvent using actor provenance from ctx.
 func (s *Service) Record(ctx context.Context, action, targetType string, targetID uint, changes any) error {
+	changesStr, err := encodeChanges(changes)
+	if err != nil {
+		return err
+	}
+	return s.repo.Record(ctx, s.event(ctx, action, targetType, targetID, changesStr))
+}
+
+// event is the one place that turns the caller's authority into stored
+// provenance: the personal token, the OAuth grant, the role and the clock time.
+func (s *Service) event(ctx context.Context, action, targetType string, targetID uint, changes string) *AuditEvent {
 	var (
 		wsID      uint
 		actorUID  uint
@@ -43,37 +56,19 @@ func (s *Service) Record(ctx context.Context, action, targetType string, targetI
 		wsID = p.WorkspaceID
 		actorUID = p.UserID
 		clientID = p.ClientID
-		if p.TokenID != "" {
-			if tid, err := strconv.ParseUint(p.TokenID, 10, 64); err == nil {
-				uTid := uint(tid)
-				tokenID = &uTid
-			}
-		}
 		actorRole = p.PrimaryRole()
-	}
-
-	changesStr := "{}"
-	if changes != nil {
-		switch v := changes.(type) {
-		case string:
-			if v != "" {
-				changesStr = v
-			}
-		case []byte:
-			if len(v) > 0 {
-				changesStr = string(v)
-			}
-		default:
-			b, err := json.Marshal(v)
-			if err != nil {
-				return fmt.Errorf("marshal audit changes: %w", err)
-			}
-			changesStr = string(b)
+		if p.Source == auth.SourceOAuth {
+			// An OAuth principal's TokenID names the grant's request, not a
+			// personal API token.
+			grantID = p.TokenID
+		} else if tid, err := strconv.ParseUint(p.TokenID, 10, 64); err == nil {
+			parsed := uint(tid)
+			tokenID = &parsed
 		}
 	}
 
 	now := s.clock.Now()
-	event := &AuditEvent{
+	return &AuditEvent{
 		WorkspaceID:   wsID,
 		At:            now,
 		ActorUserID:   actorUID,
@@ -84,11 +79,34 @@ func (s *Service) Record(ctx context.Context, action, targetType string, targetI
 		Action:        action,
 		TargetType:    targetType,
 		TargetID:      targetID,
-		Changes:       changesStr,
+		Changes:       changes,
 		CreatedAt:     now,
 	}
+}
 
-	return s.repo.Record(ctx, event)
+// encodeChanges renders the audited fields as the JSON stored in the event.
+func encodeChanges(changes any) (string, error) {
+	if changes == nil {
+		return "{}", nil
+	}
+	switch v := changes.(type) {
+	case string:
+		if v != "" {
+			return v, nil
+		}
+		return "{}", nil
+	case []byte:
+		if len(v) > 0 {
+			return string(v), nil
+		}
+		return "{}", nil
+	default:
+		b, err := json.Marshal(v)
+		if err != nil {
+			return "", fmt.Errorf("marshal audit changes: %w", err)
+		}
+		return string(b), nil
+	}
 }
 
 // Query retrieves audit events matching filter. Only administrators are authorized.
