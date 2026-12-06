@@ -8,7 +8,7 @@ Status: accepted, 2026-10-26. Implements the OAuth 2.1 authorization server in
 Each workspace's OAuth 2.1 authorization server (authorization code with PKCE
 `S256`, RFC 8628 device grant, rotating refresh tokens, dynamic public-client
 registration, and RFC 8707 resource indicators) is powered by Ory Fosite
-(`github.com/ory/fosite`) backed by `store.Store` in the shared SQLite file.
+(`github.com/ory/fosite`) backed by `internal/repository/gorm/oauth_store.go` in the shared SQLite file.
 The first-party Svelte SPA keeps using `HttpOnly` session cookies (`Session`)
 and serves the browser consent (`/w/{slug}/oauth/authorize`) and device
 approval (`/w/{slug}/auth/device`) views that authorize OAuth grants for remote
