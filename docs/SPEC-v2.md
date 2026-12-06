@@ -8,6 +8,8 @@ v2 turns the operator-hosted install into a paid service the Operator runs, give
 2. **Money & control** — Stripe trial and subscription, read-only suspension, the operator console, the audit page.
 3. **Mobile** — a Flutter app with full timeline parity and an offline outbox.
 
+Slice 1 is partly built: the OAuth server, consent, grants, remote MCP and the CLI device login ship; SSO and signup approval do not.
+
 The order is a dependency, not a preference: the app's login is the OAuth flow from slice 1, so building it earlier means writing its authentication twice. Self-service signup becomes operator-approved in slice 1 and reopens in slice 2, so no free workspace with SSO exists before billing.
 
 ## Non-goals for v2
@@ -43,7 +45,7 @@ Each workspace is its own OAuth 2.1 authorization server, under `/w/{slug}`, pow
 
 ### CLI login
 
-`tstamps login` becomes the OAuth device grant: it prints a code, opens the workspace's approval page (or prints the URL with `--no-browser`), and stores the resulting token in the existing `0600` config file. Password login survives for API tokens only where SSO is not enforced; a workspace with SSO has no CLI password path. `tstamps mcp` needs no change.
+`tstamps login` is the OAuth device grant: it prints a code, opens the workspace's approval page (or prints the URL with `--no-browser`), and stores the resulting token in the existing `0600` config file. Password login survives for API tokens only where SSO is not enforced; a workspace with SSO has no CLI password path. `tstamps mcp` needs no change.
 
 ### Signup during slice 1
 
@@ -57,7 +59,7 @@ A workspace admin configures an IdP, a user with no prior account signs in throu
 
 ### Plan and trial
 
-One flat price per workspace, unlimited users, 14-day trial. There is no plan table and no seat counting. Price, currency and tax configuration are Stripe's; the number itself is a business input, not a schema field.
+One flat price per workspace, unlimited users, 14-day trial. There is no billing plan table and no seat counting. Price, currency and tax configuration are Stripe's; the number itself is a business input, not a schema field.
 
 The workspace stores: billing contact email (default the signup creator, editable by any admin, may be an address that is not a User), Stripe customer id, subscription id, status, trial end, current period end.
 
@@ -70,7 +72,7 @@ The workspace stores: billing contact email (default the signup creator, editabl
 | `past_due` | a payment fails | everything works, banner for admins |
 | `suspended` | trial ends with no subscription, or `past_due` for 14 days | read-only |
 
-`past_due` is a grace period, not a lockout. Entering `suspended` ends every running entry at that instant with the note `stopped on suspension` (the same rule as deactivating a user, ADR-0004), because a running entry cannot be stopped through a read-only API.
+`past_due` is a grace period, not a lockout. Entering `suspended` ends every running entry at that instant with the note `stopped on suspension` (the same rule as deactivating a user, ADR-0013), because a running entry cannot be stopped through a read-only API.
 
 Suspension is read-only, not a lockout: everyone can sign in, read the timeline and reports, export CSV, and reach billing. Every non-GET is refused with `402 urn:tstamps:error:workspace-suspended`, except `/auth/*`, `/me`, `/billing/*`, and the Stripe webhook. Export never depends on payment state. Data stays until the Operator deletes the workspace with a command.
 
@@ -118,7 +120,7 @@ A user installs the app, signs in through their workspace's IdP, starts a timer 
 
 ## API additions
 
-All under `/w/{slug}/api/v1`, additive only. Host-level signup, webhook and operator routes stay at the root.
+All under `/w/{slug}/api/v1`, additive only, except the two discovery documents and `/oauth2/authorize`. The discovery documents sit at the origin, `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource`, with the workspace form suffixed `/w/{slug}`. `/oauth2/authorize` is the browser entry and redirects to `/w/{slug}/oauth/authorize`. Host-level signup, webhook and operator routes stay at the root.
 
 | Method | Path | Slice |
 | --- | --- | --- |
@@ -126,8 +128,9 @@ All under `/w/{slug}/api/v1`, additive only. Host-level signup, webhook and oper
 | GET | `/.well-known/oauth-protected-resource` | 1 |
 | POST | `/oauth/register` | 1 |
 | GET/POST | `/oauth/authorize` | 1 |
+| GET | `/oauth2/authorize` (browser entry) | 1 |
 | POST | `/oauth/token`, `/oauth/revoke` | 1 |
-| GET/POST | `/auth/device` (start, approve) | 1 |
+| POST | `/auth/device` (start) · `/auth/device/verify` (approve) | 1 |
 | POST | `/auth/device/token` | 1 |
 | GET/POST | `/auth/sso` (start) · `/auth/sso/callback` | 1 |
 | GET/PUT/DELETE | `/admin/sso`, `POST /admin/sso/test` | 1 |
@@ -138,11 +141,11 @@ All under `/w/{slug}/api/v1`, additive only. Host-level signup, webhook and oper
 | POST | `/billing/webhook` (host-level, signed) | 2 |
 | PATCH | `/admin/billing` (contact email) | 2 |
 
-Host-level operator routes (`/operator/*`) are outside the workspace OpenAPI document, like signup.
+Host-level operator routes (`/operator/*`) are outside the workspace OpenAPI document.
 
 ## Schema and compatibility
 
-Additive `AutoMigrate` fields only: `users.totp_secret`, `users.is_break_glass`; `workspaces_oidc`; `oauth_clients`, `oauth_codes`, `oauth_access_tokens`, `oauth_refresh_tokens`; `entries.client_id` with a per-user unique index. The `--db` database also holds `operator`, `operator_audit`, `workspace_state`, `billing`, beside the workspace's tenant rows.
+Additive `AutoMigrate` fields only: `users.totp_secret`, `users.is_break_glass`; `workspaces_oidc`; `entries.client_id` with a per-user unique index. The tables for OAuth, server secrets and pending signups already exist: `oauth_clients`, `oauth_codes`, `oauth_access_tokens`, `oauth_refresh_tokens`, `oauth_device_codes`, `server_secrets` and `pending_signups`. The `--db` database also holds `operator`, `operator_audit`, `workspace_state`, `billing`, beside the workspace's tenant rows.
 
 A suspended workspace still answers `/w/{slug}/healthz` with its state and schema version. An older binary refuses a newer database, as in v1; every slice is therefore a one-way upgrade and ships with the pre-upgrade backup noted in `docs/guide/backup-upgrade.md`.
 
@@ -167,4 +170,4 @@ The existing suites keep their promises, plus:
 
 ## Open questions
 
-Price and currency; trial reminder cadence (currently: day 10, day 14, suspension); whether `past_due` is 14 or 30 days; app store accounts and bundle identifiers; exact discovery paths against the current MCP authorization specification at implementation time; whether Stripe Tax is on from the first invoice.
+Price and currency; trial reminder cadence (currently: day 10, day 14, suspension); whether `past_due` is 14 or 30 days; app store accounts and bundle identifiers; whether Stripe Tax is on from the first invoice.
