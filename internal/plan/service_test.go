@@ -336,7 +336,7 @@ func TestSetRejectsBoundsFrozenWeeksAndForeignTeams(t *testing.T) {
 	}
 }
 
-// A cell may only name a project of the planned person's teams (ADR-0023).
+// A cell may only name a project of the planned person's teams (ADR-0026).
 func TestSetKeepsCellsInsideThePersonsTeams(t *testing.T) {
 	now := time.Date(2026, 10, 29, 12, 0, 0, 0, time.UTC)
 	f := newFixture(now)
