@@ -2,7 +2,7 @@ import { defineConfig } from 'vitepress'
 
 export default defineConfig({
   title: 'Tstamps',
-  description: 'Team time tracking on a timeline. One binary, one SQLite database, yours to run.',
+  description: 'Team time tracking on a timeline. One server binary, one SQLite database, plus the CLI.',
   base: '/docs/',
   srcDir: 'guide',
   outDir: '../web/dist/docs',
