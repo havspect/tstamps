@@ -1,6 +1,7 @@
 # OpenCode
 
-OpenCode reads `SKILL.md` from its own skills directories and can start
+OpenCode reads `SKILL.md` from its own skills directories and reaches Tstamps
+over MCP. It can use the workspace's Streamable HTTP endpoint, or start
 `tstamps mcp` as a local stdio server. This page follows OpenCode 2.x, where MCP
 servers live under `mcp.servers`.
 
@@ -30,6 +31,42 @@ For one project, use `.opencode/skills/tstamps/` instead. OpenCode also reads
 install is picked up without a second copy.
 
 ## Configure MCP
+
+### Streamable HTTP
+
+```sh
+opencode mcp add tstamps --global \
+  --url https://tstamps.example.com/w/example.com/mcp \
+  --header 'Authorization=Bearer {env:TSTAMPS_TOKEN}'
+```
+
+Export `TSTAMPS_TOKEN` in the environment OpenCode starts from. OpenCode fills
+`{env:TSTAMPS_TOKEN}` when it connects, so the token stays out of the file.
+
+The command writes this entry to the global config:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "tstamps": {
+        "type": "remote",
+        "url": "https://tstamps.example.com/w/example.com/mcp",
+        "headers": {
+          "Authorization": "Bearer {env:TSTAMPS_TOKEN}"
+        }
+      }
+    }
+  }
+}
+```
+
+Add `"oauth": false` to the entry, so OpenCode does not wait for a browser
+sign-in. Browser sign-in is not available yet: the endpoint does not ask an
+anonymous client to sign in, and the consent step is unfinished.
+
+### Local stdio
 
 ```sh
 opencode mcp add tstamps --global \
@@ -84,6 +121,8 @@ The skill also documents a CLI fallback, and OpenCode has a shell, so
 
 - The `mcp.json` next to `SKILL.md` is read by Amp only. OpenCode needs the
   server in `opencode.json` or added with `opencode mcp add`.
+- The remote route needs an address OpenCode can reach. It starts no local
+  process, so the `tstamps` binary need not be installed there.
 - The config shape above is 2.x. A 2.x binary reading a 1.x config will not find
   the server, and a 1.x binary will not understand `mcp.servers`.
 - Duplicate skill IDs resolve by source precedence. A copy in a project's

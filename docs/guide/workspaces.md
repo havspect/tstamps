@@ -120,7 +120,9 @@ The workspace lives in the base URL, not in a flag:
 tstamps login --url https://time.example.com/w/example.com
 ```
 
-The config file keeps that URL, so every later command stays in the workspace. Run `tstamps login` again with another URL to switch. For MCP, the same form goes in `TSTAMPS_URL`; see [MCP](./mcp.md).
+The config file keeps that URL, so every later command stays in the workspace. Run `tstamps login` again with another URL to switch.
+
+MCP uses the same URL. A stdio client takes it as `TSTAMPS_URL`. A client that cannot start a local process takes the endpoint instead: the workspace URL plus `/mcp`, with the token as a bearer header. See [MCP](./mcp.md).
 
 ## Health
 

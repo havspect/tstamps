@@ -14,7 +14,7 @@ In v1:
 - Users record their own vacations, with partial first and last days; the plan board lowers their capacity for the working time the vacation covers. Leads read their teams' vacations and admins read every vacation ([ADR-0023](./adr/0023-vacation-is-not-an-entry.md)).
 - Admins manage users, teams, memberships, and restore deleted data.
 - Reports per person / project / day or week, plus CSV.
-- A REST API, a CLI, and an MCP server (stdio), all over the same HTTP API.
+- A REST API, a CLI, and an MCP server over stdio and Streamable HTTP, all over the same HTTP API.
 - An operator may host several workspaces on one server, each with its own slug and rows scoped by `workspace_id` ([ADR-0019](./adr/0019-workspaces-share-one-sqlite-file.md)).
 - A server may offer self-service signup: an email owner verifies the address, then creates a workspace and becomes its first admin ([ADR-0014](./adr/0014-self-service-workspace-signup.md)).
 
@@ -231,7 +231,7 @@ Vacations are not in the CLI or the MCP catalogue in this version; the web page 
 
 ## MCP
 
-`tstamps mcp` speaks MCP over stdio and uses the same config and token as the CLI. Tools mirror the API, with read tools annotated read-only:
+MCP reaches a workspace two ways. `tstamps mcp` speaks MCP over stdio and uses the same config and token as the CLI. `/w/{slug}/mcp` serves the same catalogue over Streamable HTTP, authenticated by a personal token or an OAuth access token sent as `Authorization: Bearer`. Tools mirror the API, with read tools annotated read-only:
 
 `whoami`, `list_projects`, `list_entries`, `start_timer`, `stop_timer`, `add_entry`, `update_entry`, `delete_entry`, `report`, `get_plan`, `set_plan`, `seed_plan`, `repeat_plan`, `list_teams`, `list_users` (admin).
 

@@ -1,6 +1,6 @@
 # Agents
 
-Tstamps publishes an agent skill, [`tstamps`](https://github.com/havspect/tstamps-skills), that teaches an agent to read hours, start and stop the running entry, add or correct entries, produce reports, and derive candidate entries from a calendar or from past agent work. The agent reaches the workspace through `tstamps mcp`, or through the CLI when it has a shell and the tools are unavailable.
+Tstamps publishes an agent skill, [`tstamps`](https://github.com/havspect/tstamps-skills), that teaches an agent to read hours, start and stop the running entry, add or correct entries, produce reports, and derive candidate entries from a calendar or from past agent work. The agent reaches the workspace over MCP, or through the CLI when it has a shell and the tools are unavailable.
 
 The skill is a thin layer over the [MCP server](../mcp.md): the tools carry the permissions and the arguments, the skill carries the rules. It is one skill, not one per client, and it ships with two references the agent loads only when it needs them: deriving entries from a calendar, and from agent session history.
 
@@ -31,7 +31,18 @@ tstamps whoami
 tstamps tokens create agent
 ```
 
-The token is shown once. Use a token for the agent rather than your own login, and give it to the client as `TSTAMPS_TOKEN`, or let the server read `~/.config/tstamps/config.json`. What the agent can read and write follows the token's user: a member reads only their own entries, a lead also reads their teams' projects, an admin reads everything.
+The token is shown once. Use a token for the agent rather than your own login. What the agent can read and write follows the token's user: a member reads only their own entries, a lead also reads their teams' projects, an admin reads everything.
+
+## Choose the route
+
+Every client page gives both routes. Take the one the client supports:
+
+| Route | What the client needs | Credential |
+| --- | --- | --- |
+| stdio | A local process and the `tstamps` binary | `TSTAMPS_URL` and `TSTAMPS_TOKEN` |
+| Streamable HTTP | A URL and a static header | `Authorization: Bearer ts_...` |
+
+Hosted clients use the HTTP route; a client with a shell usually uses stdio. Both serve the same tools. What each surface cannot do is listed at the end of its page. [MCP](../mcp.md) has the endpoint forms and the token rules.
 
 ## What the skill will and will not do
 

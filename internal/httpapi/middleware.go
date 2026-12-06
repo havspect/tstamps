@@ -202,6 +202,29 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 	})
 }
 
+// withMCPChallenge answers an anonymous MCP request with the RFC 9728 challenge
+// that points at the workspace's protected-resource metadata. A bearer token
+// that did not resolve is named invalid_token; a plain anonymous request is not.
+func (s *Server) withMCPChallenge(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if p, ok := auth.PrincipalFrom(r.Context()); ok && p != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		metadata := origin(r) + "/.well-known/oauth-protected-resource"
+		if slug := workspaceSlugFrom(r.Context()); slug != "" {
+			metadata += "/w/" + slug
+		}
+		challenge := `Bearer resource_metadata="` + metadata + `", scope="tstamps.read tstamps.write"`
+		if _, presented := bearerToken(r); presented {
+			challenge += `, error="invalid_token"`
+		}
+		w.Header().Set("WWW-Authenticate", challenge)
+		writeProblem(w, problem(http.StatusUnauthorized, urnUnauthorized, "authentication required"))
+	})
+}
+
 // resolveCredential asks the identity module who presented cred. A credential
 // that does not authenticate, and a lookup that fails, both leave the request
 // anonymous and let the handler answer with the usual 401: the transport never

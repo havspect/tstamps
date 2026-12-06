@@ -349,7 +349,9 @@ See [Admin console](./admin.md#audit-log) for what an event records and what it 
 
 ## mcp
 
-Runs the MCP server over stdio with the same config and token as the CLI. It blocks until the client closes the stream. See [MCP](./mcp.md).
+Runs the MCP server over stdio with the same config and token as the CLI. It blocks until the client closes the stream.
+
+A client that cannot start a local process uses the workspace's Streamable HTTP endpoint instead, `https://time.example.com/w/example.com/mcp`, with the same token as a bearer header. Both routes serve the same tools. See [MCP](./mcp.md).
 
 ::: code-group
 ```sh [Linux]
