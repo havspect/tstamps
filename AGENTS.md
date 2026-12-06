@@ -19,6 +19,11 @@ Team time tracking in Go: one binary, SQLite, embedded Svelte timeline, REST API
 - A screen with no capture gets one in the same change: call `await shot(page, 'name')` in the test that reaches it.
 - A failed browser test leaves its own screenshot, and CI keeps the directory as the `screenshots` artifact.
 
+## Subagents
+
+- Send recon to a subagent when the answer needs more than one file or a repo-wide search, and keep the summary. Read a file in the main session only when one file settles the question.
+- Keep the main session for decisions. Do not paste file bodies, diffs or full test logs into it.
+
 ## Pull requests
 
 - Do each task on its own branch in `.worktrees/<branch>`, not in the main checkout. Another session can edit the main checkout at the same time, and work from two tasks in one tree cannot be separated cleanly.
