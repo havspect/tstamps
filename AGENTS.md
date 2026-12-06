@@ -21,6 +21,9 @@ Team time tracking in Go: one binary, SQLite, embedded Svelte timeline, REST API
 
 ## Pull requests
 
+- Do each task on its own branch in `.worktrees/<branch>`, not in the main checkout. Another session can edit the main checkout at the same time, and work from two tasks in one tree cannot be separated cleanly.
+- Commit as you go. Do not leave finished work uncommitted.
+- Open the PR in the same turn the change is done, and remove the worktree once the branch merges.
 - Write the title and body in STE-100 (Simplified Technical English). Use short sentences, one idea per sentence, and simple words. Do not use marketing language.
 - Keep the body short: what changed, why, and how it was tested. Put details in the code, the docs or the commit message.
 - Apply a label that names the scope before you open the PR. Use an existing label when one fits, or add a `scope:<area>` label.
