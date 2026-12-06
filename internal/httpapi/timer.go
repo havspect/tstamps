@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"reflect"
 
 	"github.com/danielgtaylor/huma/v2"
 )
@@ -42,13 +43,22 @@ func (s *Server) timerRoutes(api huma.API) {
 		Errors:      []int{http.StatusUnauthorized, http.StatusInternalServerError},
 	}, s.getTimer)
 
+	conflictSchema := api.OpenAPI().Components.Schemas.Schema(reflect.TypeFor[timerConflict](), true, "TimerConflict")
 	huma.Register(api, huma.Operation{
 		OperationID:   "timer-start",
 		Method:        http.MethodPost,
 		Path:          apiPrefix + "/timer/start",
 		Tags:          []string{"timer"},
 		DefaultStatus: http.StatusCreated,
-		Errors:        []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusInternalServerError},
+		Errors:        []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusUnprocessableEntity, http.StatusInternalServerError},
+		Responses: map[string]*huma.Response{
+			"409": {
+				Description: "A timer is already running (running_entry is set) or the entry overlaps an existing entry on the same project.",
+				Content: map[string]*huma.MediaType{
+					"application/problem+json": {Schema: conflictSchema},
+				},
+			},
+		},
 	}, s.startTimer)
 
 	huma.Register(api, huma.Operation{

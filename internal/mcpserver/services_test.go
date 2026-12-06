@@ -249,10 +249,10 @@ func TestServicesAPIListEntriesDefaultsToThisWeek(t *testing.T) {
 	if to.Sub(*from) != 7*24*time.Hour {
 		t.Errorf("default range = %s to %s, want one week", from, to)
 	}
-	wantFrom, wantTo := entry.CurrentWeek(before, "Pacific/Kiritimati")
-	altFrom, altTo := entry.CurrentWeek(after, "Pacific/Kiritimati")
-	if (!from.Equal(wantFrom) || !to.Equal(wantTo)) && (!from.Equal(altFrom) || !to.Equal(altTo)) {
-		t.Errorf("default range = %s to %s, want %s to %s", from, to, wantFrom, wantTo)
+	wantFromA, wantToA := entry.CurrentWeek(before, "Pacific/Kiritimati")
+	wantFromB, wantToB := entry.CurrentWeek(after, "Pacific/Kiritimati")
+	if (!from.Equal(wantFromA) || !to.Equal(wantToA)) && (!from.Equal(wantFromB) || !to.Equal(wantToB)) {
+		t.Errorf("default range = %s to %s, want caller week %s to %s", from, to, wantFromA, wantToA)
 	}
 }
 
