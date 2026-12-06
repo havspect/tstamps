@@ -95,10 +95,10 @@ vertically.
 ![Plan at 1440×900](screenshots/plan.png)
 
 One row per person, one column per ISO week, a stacked bar of planned projects
-in their timeline colours, capacity and unallocated hours at the edges. Linus is
-planned 44 hours in a 40-hour week and is marked, not blocked. The board is the
-evidence for "Plan it" and for the claim that over-capacity is shown rather than
-refused.
+in their timeline colours, capacity and unallocated hours at the edges. The board
+shows December 2026 for Admin, Ana, Bo and Cid; Cid is planned 16 hours in a week
+with no capacity and is marked, not blocked. The board is the evidence for
+"Plan it" and for the claim that over-capacity is shown rather than refused.
 
 ### Reports — the reason a lead opens it
 
@@ -374,21 +374,23 @@ Built with Go and Svelte.
 
 - `web/index.html` carries the title, description, canonical, Open Graph and
   Twitter card tags as static markup, so a crawler or a link unfurler sees them
-  without running JavaScript. `Home.svelte` then swaps in its own shorter title
-  once it mounts. The `<noscript>` block is a one-paragraph product summary plus
+  without running JavaScript. `Home.svelte` then sets the same title once it
+  mounts. The `<noscript>` block is a one-paragraph product summary plus
   the four moves, so a no-JS visitor still reads what Tstamps is, how it is run
   (one company or several workspaces) and that the managed option is not
   available yet.
-- `/robots.txt` allows `/` and disallows `/login`, `/password`, `/signup`,
-  `/timeline`, `/reports`, `/admin/` and `/api/`, and points at the sitemap.
+- `/robots.txt` allows `/` and `/docs/`, disallows `/login`, `/password`,
+  `/signup`, `/timeline`, `/reports`, `/plan`, `/admin/` and `/api/`, and points
+  at the sitemap.
 - Only `/` is meant to be indexed. `web/embed.go` sends
   `X-Robots-Tag: noindex, nofollow` on client-route fallbacks and leaves `/` and
   real static files alone, so a deep link does not put someone's hours in a
   search result.
 - `/sitemap.xml` is generated per request rather than checked in, because the
-  deployment origin differs per install. It lists only `/`, the public
-  homepage. The same handler builds `robots.txt` so its `Sitemap:` line carries
-  the right origin; both live in `internal/api/server.go`.
+  deployment origin differs per install. It lists `/`, the manual's pages, and
+  `/imprint` and `/privacy` when the server has legal pages. The same handler
+  builds `robots.txt` so its `Sitemap:` line carries the right origin; both live
+  in `internal/httpapi/server.go`.
 - This is not server-side rendering or prerendering. The marketing content is
   still client-rendered; the static tags and the noscript block cover the
   crawl-and-unfurl case, not the no-JS case.
@@ -400,8 +402,8 @@ Built with Go and Svelte.
   the header and the mobile drawer link to them.
 - Signup: `/signup` and `/signup/verify` → `Signup.svelte` and
   `SignupVerify.svelte`, both rendered inside the shell. They call the
-  root-level signup API with `fetch`, because those routes are not in the
-  workspace OpenAPI document.
+  root-level signup API with `fetch`, because the signup pages render at the
+  root, outside `/w/{slug}`.
 - `App.svelte` renders `Home` without the app header/main. `/` does not wait for
   the session check or the route guard: it renders on first paint for everyone.
   Every other route still waits for the check, and a signed-out visitor on any
@@ -453,11 +455,11 @@ Built with Go and Svelte.
       only link is the GitHub repository.
 - [ ] `web/index.html` ships title, description and canonical (plus Open Graph
       and Twitter card) as static markup, with a `<noscript>` product summary.
-- [ ] `/robots.txt` answers 200, allows `/` and disallows `/login`, `/password`,
-      `/timeline`, `/reports`, `/admin/` and `/api/`, and its `Sitemap:` line is
-      the request origin.
-- [ ] `/sitemap.xml` answers 200, is valid XML, and its only `<loc>` is the
-      request origin's `/`.
+- [ ] `/robots.txt` answers 200, allows `/` and `/docs/`, disallows `/login`,
+      `/password`, `/signup`, `/timeline`, `/reports`, `/plan`, `/admin/` and
+      `/api/`, and its `Sitemap:` line is the request origin.
+- [ ] `/sitemap.xml` answers 200, is valid XML, and lists `/`, the manual's
+      pages, and `/imprint` and `/privacy` when they exist.
 - [ ] `/` and real static files answer without `X-Robots-Tag`; client routes
       answer `X-Robots-Tag: noindex, nofollow`.
 

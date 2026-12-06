@@ -4,6 +4,8 @@ Team time tracking. People log intervals of work against projects, team leads re
 
 ## Language
 
+These v2 terms are planned in `docs/SPEC-v2.md` and not built yet: Trial, Suspended workspace, Billing contact, Identity provider, External identity, SSO and Break-glass admin; the mobile app named under OAuth client is not built either.
+
 **Workspace**:
 One company's users, teams, projects and entries. A server runs one or more workspaces.
 _Avoid_: tenant, organisation, org, account
@@ -13,7 +15,7 @@ The unique identifier used to select a workspace, chosen by an operator or by th
 _Avoid_: workspace ID, subdomain
 
 **Operator**:
-The person who runs the server and the workspaces on it. Not a User: an Operator is a member of no workspace, logs no entries, and acts through the server CLI and the operator console.
+The person who runs the server and the workspaces on it. Not a User: an Operator is a member of no workspace, logs no entries, and acts through the server CLI.
 _Avoid_: server admin, superuser, root, sysadmin
 
 **Signup**:
@@ -49,7 +51,7 @@ A user who may manage users, teams, projects, and restore deleted data.
 _Avoid_: owner, superuser
 
 **Team**:
-A named group of users that owns projects and has one or more leads. A user may belong to several teams.
+A named group of users that owns projects and has any number of leads. A user may belong to several teams.
 _Avoid_: group, department, squad
 
 **Lead**:
@@ -77,7 +79,7 @@ What a caller presents to prove who they are: a session, a personal token, or an
 _Avoid_: auth token, bearer, secret, key
 
 **Session**:
-One sign-in of a user, ended by logging out, by expiry, or by a password change. A user may hold several. Not a Grant and not a personal token.
+One sign-in of a user, ended by logging out or by expiry. A password change ends the user's other sessions and keeps the one that made the change. A user may hold several. Not a Grant and not a personal token.
 _Avoid_: login, cookie, auth session
 
 **Personal token**:
