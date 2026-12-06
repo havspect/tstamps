@@ -150,20 +150,14 @@ func (a *servicesAPI) ListEntries(q apitypes.EntryQuery) ([]apitypes.Entry, erro
 		ProjectID:      q.ProjectID,
 		IncludeDeleted: q.IncludeDeleted,
 	}
-	switch {
-	case q.From == "" && q.To == "":
+	from, to, err := datesOr(q.From, q.To, func() (time.Time, time.Time) {
 		// The REST listing defaults to the caller's ISO week; so does this one.
-		from, to := entry.CurrentWeek(time.Now(), a.callerTimezone())
-		filter.From, filter.To = &from, &to
-	case q.From == "" || q.To == "":
-		return nil, errors.New("from and to must be given together")
-	default:
-		from, to, err := parseDates(q.From, q.To)
-		if err != nil {
-			return nil, err
-		}
-		filter.From, filter.To = &from, &to
+		return entry.CurrentWeek(time.Now(), a.callerTimezone())
+	})
+	if err != nil {
+		return nil, err
 	}
+	filter.From, filter.To = &from, &to
 	entries, err := a.svc.Entries.ListEntries(a.ctx, filter)
 	if err != nil {
 		return nil, err
@@ -199,7 +193,10 @@ func (a *servicesAPI) Report(q apitypes.ReportQuery) (*apitypes.Report, error) {
 }
 
 func (a *servicesAPI) Plan(q apitypes.PlanQuery) (*apitypes.PlanBoard, error) {
-	from, to, err := parseDates(q.From, q.To)
+	from, to, err := datesOr(q.From, q.To, func() (time.Time, time.Time) {
+		// The REST board defaults to next month in the caller's zone; so does this one.
+		return plan.DefaultRange(time.Now(), a.callerTimezone())
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -316,6 +313,20 @@ func (a *servicesAPI) timezone(tz string) string {
 		return tz
 	}
 	return a.callerTimezone()
+}
+
+// datesOr reads the bounds of a read. When the caller names neither it asks
+// def, so the module that owns the default answers it rather than this
+// adapter. One bound without the other is an error.
+func datesOr(fromStr, toStr string, def func() (time.Time, time.Time)) (time.Time, time.Time, error) {
+	switch {
+	case fromStr == "" && toStr == "":
+		from, to := def()
+		return from, to, nil
+	case fromStr == "" || toStr == "":
+		return time.Time{}, time.Time{}, errors.New("from and to must be given together")
+	}
+	return parseDates(fromStr, toStr)
 }
 
 // parseDates reads the date pair every range query carries.

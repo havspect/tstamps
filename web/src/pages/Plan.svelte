@@ -2,8 +2,8 @@
   import { onMount } from 'svelte'
   import { api, problemMessage } from '../lib/api'
   import type { components } from '../lib/api/schema'
-  import { deviceTimezone, isCalendarDay, todayIn } from '../lib/format'
-  import { assignableProjects, bulkPreview, monthLabel, periodLabel, planFromQuery, planRange, previousMonth, scaleFor, summaryNotice, weekEnded, weekLabel } from '../lib/plan'
+  import { deviceTimezone, isCalendarDay } from '../lib/format'
+  import { assignableProjects, boardToday, bulkPreview, monthLabel, periodLabel, planFromQuery, planRange, previousMonth, scaleFor, summaryNotice, weekEnded, weekLabel } from '../lib/plan'
   import type { PlanPeriod, PlanView, Project } from '../lib/plan'
   import { router } from '../lib/router.svelte'
   import { session } from '../lib/session.svelte'
@@ -33,8 +33,10 @@
   const isAdmin = user?.is_admin ?? false
   const isLead = user?.memberships?.some((member) => member.role === 'lead') ?? false
   const canEdit = isAdmin || isLead
-  const zone = deviceTimezone()
-  const today = todayIn(zone)
+  // The default month follows the caller's profile zone, the clock the server
+  // reads, so a device in another zone cannot land the board on a different
+  // month than the API would have chosen.
+  const today = boardToday(user?.timezone || deviceTimezone())
   // The board's view lives in the URL, so a reload, a copied link and the back
   // button show the same period, day and view. Read it once when the page is
   // created; the effect below re-reads it when history moves under the page.

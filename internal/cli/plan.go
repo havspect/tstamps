@@ -26,21 +26,10 @@ func (a *App) plan(args []string) int {
 	return a.planList(args)
 }
 
-// planRange is the default board: next month in the machine's zone.
-func (a *App) planRange() (string, string) {
-	loc := a.Local
-	if loc == nil {
-		loc = time.Local
-	}
-	local := a.Now().In(loc)
-	start := time.Date(local.Year(), local.Month()+1, 1, 0, 0, 0, 0, time.UTC)
-	return start.Format("2006-01-02"), start.AddDate(0, 1, 0).Format("2006-01-02")
-}
-
 func (a *App) planList(args []string) int {
 	fs := newFlags("plan")
 	urlFlag, tokenFlag := clientFlags(fs)
-	from := fs.String("from", "", "inclusive start date, YYYY-MM-DD (default next month)")
+	from := fs.String("from", "", "inclusive start date, YYYY-MM-DD (default next month in your profile's zone)")
 	to := fs.String("to", "", "exclusive end date, YYYY-MM-DD")
 	team := fs.String("team", "", "team name or id")
 	user := fs.String("user", "", "me, an id, or an email (email needs an admin)")
@@ -57,9 +46,6 @@ func (a *App) planList(args []string) int {
 		return a.fail("plan", err)
 	}
 	q := client.PlanQuery{From: *from, To: *to}
-	if q.From == "" && q.To == "" {
-		q.From, q.To = a.planRange()
-	}
 	if *user != "" {
 		if q.UserID, err = a.resolveUser(c, *user); err != nil {
 			return a.fail("plan", err)

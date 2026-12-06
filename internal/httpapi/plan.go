@@ -187,17 +187,8 @@ func (s *Server) planRoutes(api huma.API) {
 	}, s.repeatPlan)
 }
 
-// nextMonth is the default board: the month that has not happened yet.
-func nextMonth(now time.Time, tz string) (time.Time, time.Time) {
-	loc, err := time.LoadLocation(tz)
-	if err != nil {
-		loc = time.UTC
-	}
-	local := now.In(loc)
-	start := time.Date(local.Year(), local.Month()+1, 1, 0, 0, 0, 0, time.UTC)
-	return start, start.AddDate(0, 1, 0)
-}
-
+// planRange reads the board's two dates, or asks the plan module for the
+// default when the caller names none.
 func (s *Server) planRange(ctx context.Context, from, to string) (time.Time, time.Time, error) {
 	if from == "" && to == "" {
 		tz := "UTC"
@@ -210,7 +201,7 @@ func (s *Server) planRange(ctx context.Context, from, to string) (time.Time, tim
 		if s.deps.Clock != nil {
 			now = s.deps.Clock.Now()
 		}
-		f, t := nextMonth(now, tz)
+		f, t := plan.DefaultRange(now, tz)
 		return f, t, nil
 	}
 	if from == "" || to == "" {
