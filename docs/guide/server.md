@@ -121,8 +121,8 @@ Its unit runs `tstamps-server serve --demo --addr 127.0.0.1:8081 --db
 database is worth backing up. The demo's Impressum and privacy notice are the
 operator's own pages, kept out of the repository; supply your own pair.
 
-At boot the server creates a workspace with the slug `demo` and seeds three
-accounts, all with the password `demo`:
+At boot the server creates a workspace with the slug `demo` and seeds eight
+users. Three are public sign-ins, all with the password `demo`:
 
 | Email | Role |
 | --- | --- |
@@ -134,7 +134,7 @@ The homepage offers **Try the live demo**, the login page lists the accounts as
 click-to-fill buttons, and a banner says the data resets. The seed holds six
 weeks of entries through now, a running entry for the admin and the member,
 overlaps, a midnight-crossing entry, an archived project, a deleted entry and
-plans for four weeks back to three weeks ahead; the audit log starts empty.
+plans from four weeks back through the end of next month; the audit log starts empty.
 
 `--demo` only ever touches the `demo` workspace and refuses to start if the
 database holds any other workspace, so never point it at a production database.

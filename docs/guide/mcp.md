@@ -90,9 +90,9 @@ A personal token and the access token that `tstamps login` stores are both accep
 
 In local development (`just dev`), point the client at Vite on `http://localhost:5173/w/<slug>/mcp` rather than `:8080`, because Vite proxies `/w` and `/.well-known` and serves the workspace pages.
 
-### Browser sign-in is not available yet
+### Browser sign-in
 
-The workspace publishes OAuth 2.1 discovery metadata and `tstamps login` uses the device grant, but a connector that signs in through the browser cannot connect yet: the endpoint does not start a sign-in, and the consent page is not available. Give the connector a bearer token as above, or use the stdio route.
+A connector can sign in through the browser. The workspace publishes OAuth 2.1 discovery metadata at `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource`, so the client finds the registration, authorization and token endpoints itself. It registers at `/api/v1/oauth/register`, and `/oauth2/authorize` opens the workspace consent page at `/w/<slug>/oauth/authorize`, where the signed-in user approves or denies the requested scopes. An anonymous request to `/mcp` answers `401` with a `WWW-Authenticate` header that names the metadata, and that is how the client starts the flow. Give the connector a bearer token as above when you do not want a browser step, or use the stdio route.
 
 ## Tools
 
@@ -120,7 +120,7 @@ Scopes mirror the API: a member reads their own entries, a lead also reads entri
 
 ## Timezones
 
-Tools that create an entry take an IANA `timezone`, defaulting to the machine's zone. That zone decides the entry's local day and week. An offset such as `+02:00` is not a timezone and is rejected.
+Tools that create an entry take an IANA `timezone`, defaulting to your profile zone, or `UTC` when the profile names none. That zone decides the entry's local day and week. `add_entry` and `start_timer` store the zone as given; `update_entry` loads it and refuses one it cannot, so pass a name such as `Europe/Berlin`, not an offset such as `+02:00`.
 
 ## Dates and buckets
 

@@ -19,10 +19,10 @@ Exit codes: `0` ok, `1` error, `2` usage. `tstamps help` lists every command; `t
 
 - Times without a date are read in the machine's timezone, not your profile zone.
 - A `--to` clock time that is not after the start crosses midnight: `--from 23:00 --to 01:00` is two hours.
-- New entries store the machine's IANA timezone. Use `tstamps edit --timezone` to correct the zone that decides the entry's day.
+- New entries store the machine's IANA timezone, or your profile zone when the machine names none. Use `tstamps edit --timezone` to correct the zone that decides the entry's day.
 - `--date` accepts `today`, `yesterday` or `YYYY-MM-DD`.
 
-Projects are matched by name (case-insensitive), then by id; two projects with the same name need an id. Teams are matched among your memberships first, then by id. Users are `me`, an id, or an email (email lookup needs an admin).
+Projects are matched by name (case-insensitive), then by id; two projects with the same name need an id. Teams are matched among your memberships first, then any team by name for an admin, then by id. Users are `me`, an id, or an email (email lookup needs an admin).
 
 ## Session and tokens
 
@@ -371,7 +371,7 @@ tstamps mcp
 - `no server URL` — run `tstamps login --url ...` or set `TSTAMPS_URL`.
 - `404` — check the `/w/{slug}` part of the URL; an unknown slug selects no workspace.
 - `already running since 09:41` — stop the running entry first; `tstamps stop`.
-- `invalid timezone` / `422` on create — pass an IANA name such as `Europe/Berlin`, not a UTC offset.
+- `invalid timezone` on `tstamps edit` — the server checks the zone name; pass an IANA name such as `Europe/Berlin`, not a UTC offset. `tstamps add` and `tstamps start` send their zone unchecked, so an offset there is stored as given.
 - `password-change-required` — change the admin-issued initial password in the web UI before logging in.
 - `401` after a password change — the reset revoked your token; log in again.
 :::

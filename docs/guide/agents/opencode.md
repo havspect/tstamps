@@ -62,10 +62,6 @@ The command writes this entry to the global config:
 }
 ```
 
-Add `"oauth": false` to the entry, so OpenCode does not wait for a browser
-sign-in. Browser sign-in is not available yet: the endpoint does not ask an
-anonymous client to sign in, and the consent step is unfinished.
-
 ### Local stdio
 
 ```sh
