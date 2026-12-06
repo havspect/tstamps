@@ -152,7 +152,7 @@ After the first install, one command builds locally and ships an update with Ans
 just deploy time.example.com
 ```
 
-The first argument is the SSH host. The optional second and third arguments are the SSH user (default `root`) and the target architecture (default `amd64`):
+The first argument is the SSH host. The optional second and third arguments are the SSH user (omit to let SSH pick from `~/.ssh/config` or the local user) and the target architecture (default `amd64`):
 
 ```sh
 just deploy time.example.com deploy arm64
