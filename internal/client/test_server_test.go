@@ -6,7 +6,6 @@ import (
 
 	"github.com/havspect/tstamps/internal/audit"
 	"github.com/havspect/tstamps/internal/auth"
-	"github.com/havspect/tstamps/internal/authz"
 	"github.com/havspect/tstamps/internal/clock"
 	"github.com/havspect/tstamps/internal/entry"
 	"github.com/havspect/tstamps/internal/httpapi"
@@ -45,13 +44,12 @@ func buildTestServer(t *testing.T, dbPath string) (http.Handler, *gorm.DB) {
 	onboardingRepo := gormrepo.NewOnboardingRepository(db)
 	reportSource := gormrepo.NewReportSource(db)
 
-	policy := authz.NewPolicyEngine()
 	auditSvc := audit.New(auditRepo, clk)
 	userSvc := user.New(userRepo, uow, auditSvc, entryRepo, clk)
 	teamSvc := team.New(teamRepo, teamRepo, auditSvc, clk)
-	projectSvc := project.NewService(projectRepo, uow, auditSvc, projectRepo, policy, clk)
-	entrySvc := entry.NewService(entryRepo, uow, auditSvc, entryRepo, policy, clk)
-	reportSvc := report.NewService(reportSource, policy, clk)
+	projectSvc := project.NewService(projectRepo, uow, auditSvc, projectRepo, clk)
+	entrySvc := entry.NewService(entryRepo, uow, auditSvc, entryRepo, clk)
+	reportSvc := report.NewService(reportSource, clk)
 	onboardingSvc := onboarding.NewService(onboardingRepo)
 	identitySvc := auth.NewService(gormrepo.NewIdentityStore(db), gormrepo.NewOAuthGrantResolver(db, nil), clk)
 

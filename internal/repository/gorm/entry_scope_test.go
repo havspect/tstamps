@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/havspect/tstamps/internal/auth"
-	"github.com/havspect/tstamps/internal/authz"
 	"github.com/havspect/tstamps/internal/entry"
 )
 
@@ -64,7 +63,7 @@ func TestListEntriesLeadScope(t *testing.T) {
 		}
 	}
 
-	svc := entry.NewService(NewEntryRepository(db), nil, nil, nil, authz.NewPolicyEngine(), nil)
+	svc := entry.NewService(NewEntryRepository(db), nil, nil, nil, nil)
 	leadPrincipal := &auth.Principal{
 		WorkspaceID: ws.ID,
 		UserID:      lead.ID,

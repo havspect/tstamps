@@ -43,8 +43,14 @@ func randomUserCode() string {
 	return string(out)
 }
 
-func issuerURL(r *http.Request) string {
-	return origin(r)
+// oauthBaseURL is the issuer and endpoint prefix for one request: the request
+// origin, plus /w/{slug} when the path named a workspace.
+func oauthBaseURL(r *http.Request) string {
+	base := origin(r)
+	if slug := workspaceSlugFrom(r.Context()); slug != "" {
+		base += "/w/" + slug
+	}
+	return base
 }
 
 // writeOAuthError replies with an RFC 6749 error body.
@@ -78,15 +84,36 @@ func (s *Server) deviceWorkspace(ctx context.Context) (*gormrepo.Workspace, bool
 	return &all[0], true
 }
 
-func discoveryHandler(w http.ResponseWriter, r *http.Request) {
-	issuer := issuerURL(r)
+// authorizeEntrySlug resolves which workspace an origin-level authorization
+// request belongs to. The URL slug wins; otherwise the registered client names
+// its workspace, and a server with one workspace falls back to it.
+func (s *Server) authorizeEntrySlug(r *http.Request) string {
+	clientID := r.URL.Query().Get("client_id")
+	if clientID != "" && s.deps.OAuthProvider != nil && s.deps.DB != nil {
+		// The client ID is public, and the browser entry has no workspace yet.
+		clientCtx := gormrepo.WithBypassTenancy(r.Context())
+		if client, err := s.deps.OAuthProvider.Store().GetClientByID(clientCtx, clientID); err == nil && client.WorkspaceID > 0 {
+			var ws gormrepo.Workspace
+			if err := s.deps.DB.WithContext(r.Context()).First(&ws, client.WorkspaceID).Error; err == nil {
+				return ws.Slug
+			}
+		}
+	}
+	if ws, ok := s.deviceWorkspace(r.Context()); ok {
+		return ws.Slug
+	}
+	return ""
+}
+
+func (s *Server) discoveryHandler(w http.ResponseWriter, r *http.Request) {
+	base := oauthBaseURL(r)
 	disc := map[string]any{
-		"issuer":                                issuer,
-		"authorization_endpoint":                issuer + "/oauth2/authorize",
-		"token_endpoint":                        issuer + "/api/v1/oauth/token",
-		"registration_endpoint":                 issuer + "/api/v1/oauth/register",
-		"revocation_endpoint":                   issuer + "/api/v1/oauth/revoke",
-		"device_authorization_endpoint":         issuer + "/api/v1/auth/device",
+		"issuer":                                base,
+		"authorization_endpoint":                base + "/oauth2/authorize",
+		"token_endpoint":                        base + "/api/v1/oauth/token",
+		"registration_endpoint":                 base + "/api/v1/oauth/register",
+		"revocation_endpoint":                   base + "/api/v1/oauth/revoke",
+		"device_authorization_endpoint":         base + "/api/v1/auth/device",
 		"scopes_supported":                      []string{"tstamps.read", "tstamps.write"},
 		"response_types_supported":              []string{"code"},
 		"grant_types_supported":                 []string{"authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"},
@@ -99,11 +126,11 @@ func discoveryHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(disc)
 }
 
-func protectedResourceHandler(w http.ResponseWriter, r *http.Request) {
-	issuer := issuerURL(r)
+func (s *Server) protectedResourceHandler(w http.ResponseWriter, r *http.Request) {
+	base := oauthBaseURL(r)
 	res := map[string]any{
-		"resource":              issuer,
-		"authorization_servers": []string{issuer},
+		"resource":              base + "/mcp",
+		"authorization_servers": []string{base},
 		"scopes_supported":      []string{"tstamps.read", "tstamps.write"},
 	}
 
@@ -113,8 +140,8 @@ func protectedResourceHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) registerOAuthRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /.well-known/oauth-authorization-server", discoveryHandler)
-	mux.HandleFunc("GET /.well-known/oauth-protected-resource", protectedResourceHandler)
+	mux.HandleFunc("GET /.well-known/oauth-authorization-server", s.discoveryHandler)
+	mux.HandleFunc("GET /.well-known/oauth-protected-resource", s.protectedResourceHandler)
 
 	if s.deps.OAuthProvider == nil {
 		return
@@ -157,12 +184,16 @@ func (s *Server) registerOAuthRoutes(mux *http.ServeMux) {
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		out := map[string]any{
 			"client_id":    client.GetID(),
 			"scopes":       scopes,
 			"redirect_uri": ar.GetRedirectURI().String(),
 			"state":        ar.GetState(),
-		})
+		}
+		if registered, err := s.deps.OAuthProvider.Store().GetClientByID(r.Context(), client.GetID()); err == nil && registered.ClientName != "" {
+			out["client_name"] = registered.ClientName
+		}
+		_ = json.NewEncoder(w).Encode(out)
 	}
 
 	handleAuthorizePost := func(w http.ResponseWriter, r *http.Request) {
@@ -261,12 +292,30 @@ func (s *Server) registerOAuthRoutes(mux *http.ServeMux) {
 		})
 	}
 
-	mux.HandleFunc("GET "+apiPrefix+"/oauth/authorize", handleAuthorizeGet)
-	mux.HandleFunc("POST "+apiPrefix+"/oauth/authorize", handleAuthorizePost)
-	mux.HandleFunc("GET /oauth2/authorize", handleAuthorizeGet)
-	mux.HandleFunc("POST /oauth2/authorize", handleAuthorizePost)
-	mux.HandleFunc("GET /oauth/authorize", handleAuthorizeGet)
-	mux.HandleFunc("POST /oauth/authorize", handleAuthorizePost)
+	mux.Handle("GET "+apiPrefix+"/oauth/authorize", s.withAccessLog(s.withAuth(http.HandlerFunc(handleAuthorizeGet))))
+	mux.Handle("POST "+apiPrefix+"/oauth/authorize", s.withAccessLog(s.withAuth(http.HandlerFunc(handleAuthorizePost))))
+
+	// The browser entry: discovery advertises <base>/oauth2/authorize, and the
+	// consent page is the SPA route /w/{slug}/oauth/authorize. The root handler
+	// rewrites that path to /oauth/authorize, so no Go route may shadow it.
+	handleAuthorizeEntry := func(w http.ResponseWriter, r *http.Request) {
+		slug := workspaceSlugFrom(r.Context())
+		if slug == "" {
+			slug = s.authorizeEntrySlug(r)
+		}
+		if slug == "" {
+			writeProblem(w, problem(http.StatusBadRequest, urnInvalidInput, "workspace required"))
+			return
+		}
+		target := "/w/" + slug + "/oauth/authorize"
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, target, http.StatusFound)
+	}
+	mux.Handle("GET /oauth2/authorize", s.withAccessLog(s.withAuth(http.HandlerFunc(handleAuthorizeEntry))))
+	mux.Handle("POST /oauth2/authorize", s.withAccessLog(s.withAuth(http.HandlerFunc(handleAuthorizePost))))
+	mux.Handle("POST /oauth/authorize", s.withAccessLog(s.withAuth(http.HandlerFunc(handleAuthorizePost))))
 
 	// Token endpoint
 	mux.HandleFunc("POST "+apiPrefix+"/oauth/token", func(w http.ResponseWriter, r *http.Request) {

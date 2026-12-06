@@ -137,9 +137,7 @@ func (a *AuditRecorderAdapter) Record(ctx context.Context, action string, target
 	if p, ok := auth.PrincipalFrom(ctx); ok && p != nil {
 		actorUserID = p.UserID
 		actorClientID = p.ClientID
-		if len(p.Roles) > 0 {
-			actorRole = p.Roles[0]
-		}
+		actorRole = p.PrimaryRole()
 	}
 
 	evt := &audit.AuditEvent{

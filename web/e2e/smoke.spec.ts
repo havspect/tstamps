@@ -227,3 +227,43 @@ test('admin controls bind the custom elements to the forms', async ({ page }) =>
   await expect(page.getByText('No connected OAuth applications.')).toBeVisible()
   await shot(page, 'tokens')
 })
+
+test('the consent screen names the client and its scopes', async ({ page }) => {
+  const registration = await page.request.post(`${workspace}/api/v1/oauth/register`, {
+    data: {
+      client_name: 'Demo App',
+      redirect_uris: ['http://127.0.0.1:9/callback'],
+      grant_types: ['authorization_code'],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'none',
+    },
+  })
+  expect(registration.ok()).toBeTruthy()
+  const clientId = ((await registration.json()) as { client_id: string }).client_id
+  expect(clientId).toBeTruthy()
+
+  await signIn(page)
+
+  // Discovery advertises /oauth2/authorize; it redirects to the SPA consent route.
+  const query = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: 'http://127.0.0.1:9/callback',
+    response_type: 'code',
+    scope: 'tstamps.read tstamps.write',
+    state: 'e2e-consent',
+    // RFC 7636 appendix B challenge: 43 base64url characters, as PKCE demands.
+    code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+    code_challenge_method: 'S256',
+  })
+  await page.goto(`${workspace}/oauth2/authorize?${query}`)
+
+  await expect(page).toHaveURL(new RegExp(`${workspace}/oauth/authorize\\?`))
+  const landed = new URL(page.url())
+  expect(landed.pathname).toBe(`${workspace}/oauth/authorize`)
+  expect(landed.searchParams.get('client_id')).toBe(clientId)
+  expect(landed.searchParams.get('state')).toBe('e2e-consent')
+
+  await expect(page.getByRole('heading', { name: 'Authorize Application' })).toBeVisible()
+  await expect(page.getByText('Demo App', { exact: true })).toBeVisible()
+  await shot(page, 'oauth-authorize')
+})
