@@ -266,7 +266,7 @@ func fill(db *gorm.DB, workspaceID uint, now time.Time) error {
 	// month the plan board opens on, so the demo shows vacations lowering
 	// capacity without a visitor adding one first.
 	mia := people[2]
-	first := time.Date(now.UTC().Year(), now.UTC().Month()+1, 1, 0, 0, 0, 0, time.UTC)
+	first, _ := plan.DefaultRange(now, "UTC")
 	for first.Weekday() != time.Monday {
 		first = first.AddDate(0, 0, 1)
 	}
@@ -478,7 +478,8 @@ func buildPlans(now time.Time, workspaceID uint, userIDs, projectIDs map[string]
 
 	// The plan board opens on next month, so plan through the end of it: a
 	// default view of 0/40 everywhere shows the board but not what it does.
-	last := time.Date(utc.Year(), utc.Month()+2, 0, 0, 0, 0, 0, time.UTC)
+	_, monthEnd := plan.DefaultRange(now, "UTC")
+	last := monthEnd.AddDate(0, 0, -1)
 	ahead := int(last.Sub(weekStart).Hours() / (24 * 7))
 
 	var out []gormrepo.Plan
