@@ -40,6 +40,13 @@ const (
 	urnEmailFailed            = "urn:tstamps:error:email-failed"
 )
 
+// timerConflict is the 409 a second timer start gets: the RFC 9457 problem
+// fields plus the entry that is already running, so a client can name or stop it.
+type timerConflict struct {
+	huma.ErrorModel
+	RunningEntry *entryResponse `json:"running_entry,omitempty" doc:"The entry that is already running."`
+}
+
 func problem(status int, urn, detail string) *huma.ErrorModel {
 	return &huma.ErrorModel{
 		Type:   urn,
@@ -50,14 +57,22 @@ func problem(status int, urn, detail string) *huma.ErrorModel {
 }
 
 // fail maps domain errors across all domains to RFC 9457 Problem Details.
-func fail(err error) *huma.ErrorModel {
+func fail(err error) huma.StatusError {
 	if err == nil {
 		return nil
 	}
 
 	var alreadyRunning *entry.AlreadyRunning
 	if errors.As(err, &alreadyRunning) {
-		return problem(http.StatusConflict, urnTimerAlreadyRunning, "an entry is already running")
+		p := *problem(http.StatusConflict, urnTimerAlreadyRunning, "an entry is already running")
+		if alreadyRunning.Entry != nil {
+			resp := toEntryResponse(alreadyRunning.Entry)
+			return &timerConflict{
+				ErrorModel:   p,
+				RunningEntry: &resp,
+			}
+		}
+		return &p
 	}
 
 	switch {
