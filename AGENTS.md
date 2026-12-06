@@ -25,4 +25,4 @@ Team time tracking in Go: one binary, SQLite, embedded Svelte timeline, REST API
 - Keep the body short: what changed, why, and how it was tested. Put details in the code, the docs or the commit message.
 - Apply a label that names the scope before you open the PR. Use an existing label when one fits, or add a `scope:<area>` label.
 - If the UI changed, attach a screenshot or a short video of the changed screen.
-- Run the `ponytail-review` skill on the diff before you open the PR. Fix the findings, or list the remaining findings in the PR.
+- Review the diff before you open the PR. Fix the findings, or list the remaining findings in the PR.
