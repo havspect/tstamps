@@ -1,8 +1,10 @@
 # Claude
 
-Claude Code reads a skill from disk and can start `tstamps mcp` as a local stdio
-server. The Claude desktop chat app can start the same server, but it does not
-read a skill folder from disk: upload the skill as a ZIP.
+Claude Code can use either MCP route: the workspace's Streamable HTTP endpoint,
+or `tstamps mcp` as a local stdio server. claude.ai and the desktop app add a
+custom connector to the HTTP endpoint, and the desktop app can also start the
+stdio server. None of the chat surfaces reads a skill folder from disk: upload
+the skill as a ZIP.
 
 ## Prerequisites
 
@@ -15,6 +17,10 @@ tstamps tokens create agent     # for the agent, shown once
 The token needs the permissions for the work you will ask for. A member token
 reads and writes only its own entries; a lead token also reads its teams'
 projects.
+
+The HTTP route needs an address that Anthropic's cloud can reach. The stdio
+route needs the local `tstamps` binary, and reads the login only when no token is
+passed.
 
 ## Install the skill
 
@@ -47,7 +53,19 @@ to the chat surface.
 
 ## Configure MCP
 
-Claude Code, user scope:
+### Claude Code, HTTP route
+
+```sh
+claude mcp add --scope user --transport http tstamps \
+  https://tstamps.example.com/w/example.com/mcp \
+  --header "Authorization: Bearer ts_..."
+```
+
+Claude Code sends the header on every request and needs no local binary.
+`claude mcp remove tstamps` deletes the entry and the credentials stored with
+it.
+
+### Claude Code, stdio route
 
 ```sh
 claude mcp add --scope user \
@@ -63,8 +81,25 @@ config, drop both `--env` flags:
 claude mcp add --scope user --transport stdio tstamps -- tstamps mcp
 ```
 
-For the desktop chat app, open **Settings > Developer > Edit Config** and add
-the server to `claude_desktop_config.json`:
+### claude.ai and the desktop app, custom connector
+
+Open **Settings > Connectors**, add a custom connector, and enter the workspace
+endpoint:
+
+```text
+https://tstamps.example.com/w/example.com/mcp
+```
+
+The connector connects from Anthropic's cloud, not from your machine, so the
+address must be reachable from the internet. Choose **API key**; if the dialog
+does not offer it, choose **No sign-in** and add `Authorization: Bearer ts_...`
+under **Request headers**. A connector cannot start a local process, so the
+stdio server is not an option on these surfaces.
+
+### Desktop app, stdio server
+
+Open **Settings > Developer > Edit Config** and add the server to
+`claude_desktop_config.json`:
 
 ```json
 {
@@ -99,9 +134,14 @@ In a Claude Code session run `/mcp` and confirm `tstamps` is connected, then ask
 
 > Call the tstamps whoami tool and tell me which workspace and user it returns.
 
-In the desktop chat app, ask the same question in a new chat with the skill
-enabled. A tool error naming the URL or token means the server started but the
-credentials are wrong; no tools at all means the server did not start.
+In claude.ai and the desktop app, enable the connector in a new chat and ask the
+same question. A tool error naming the workspace or the token means the
+connector reached the server with a wrong credential; a connector that never
+appears means the address is not reachable from Anthropic.
+
+When the desktop app starts the stdio server itself, the server appears in its
+MCP list. A tool error naming the URL or token means it started with a wrong
+credential; no tools at all means it did not start.
 
 ## Limits
 
@@ -109,16 +149,15 @@ credentials are wrong; no tools at all means the server did not start.
   run there. Only the MCP tools work.
 - Skills in the desktop chat app need code execution and file creation enabled
   under **Settings > Capabilities**.
-- An organization can disable local MCP servers or skill uploads on managed
-  devices; if the setting is missing or the server never starts, that policy is
-  the first thing to check.
+- An organization can disable local MCP servers, custom connectors or skill
+  uploads on managed devices; if the setting is missing or the server never
+  starts, that policy is the first thing to check.
 - The desktop chat app stores skills in your Claude account, not on the machine.
   An uploaded skill appears on every device you sign in to, including ones
   without the `tstamps` binary.
-- claude.ai in the browser cannot start a local stdio server at all. The
-  uploaded skill will load, but every Tstamps tool call has nothing to reach.
-  Tstamps does not ship a remote HTTP MCP endpoint; use Claude Code or the
-  desktop app instead.
+- claude.ai in the browser cannot start a local stdio server at all. It reaches
+  Tstamps only through a custom connector to the workspace's `/mcp` endpoint, so
+  that endpoint must be public and the connector must carry the header.
 - The `mcp.json` next to `SKILL.md` is read by Amp only. Claude ignores it.
 - Cloud sessions run elsewhere. A committed `.mcp.json` is read there, but
   `tstamps mcp` would need the binary and a login in that environment; project

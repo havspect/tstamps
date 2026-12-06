@@ -39,7 +39,7 @@ Each workspace is its own OAuth 2.1 authorization server, under `/w/{slug}`, pow
 - The first-party mobile app is a built-in public client with the custom-scheme redirect, pre-registered in every workspace, so it does not depend on dynamic registration.
 - Consent is one page per client, revocable from `/me/tokens`, which now lists OAuth clients beside personal tokens.
 
-`POST|GET /w/{slug}/mcp` serves the same tool registry as `tstamps mcp` over Streamable HTTP. Stdio MCP is unchanged and stays the path for self-hosted installs, local agents and the published skill plugin. Every remote MCP request is authenticated by an OAuth access token; a token for one workspace is refused by another.
+`POST|GET /w/{slug}/mcp` serves the same tool registry as `tstamps mcp` over Streamable HTTP. Stdio MCP is unchanged and stays the path for self-hosted installs, local agents and the published skill plugin. Every remote MCP request carries a token bound to one workspace; a token for one workspace is refused by another.
 
 ### CLI login
 
