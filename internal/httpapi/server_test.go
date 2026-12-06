@@ -48,7 +48,7 @@ func setupTestServer(t *testing.T) (http.Handler, *Dependencies) {
 
 	auditSvc := audit.New(auditRepo, clk)
 	userSvc := user.New(userRepo, uow, auditSvc, entryRepo, clk)
-	teamSvc := team.New(teamRepo, teamRepo, auditSvc, clk)
+	teamSvc := team.New(teamRepo, uow, teamRepo, auditSvc, clk)
 	projectSvc := project.NewService(projectRepo, uow, auditSvc, projectRepo, clk)
 	entrySvc := entry.NewService(entryRepo, uow, auditSvc, entryRepo, clk)
 	reportSvc := report.NewService(reportSource, clk)

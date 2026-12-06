@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/havspect/tstamps/internal/audit"
 	"github.com/havspect/tstamps/internal/auth"
 	"github.com/havspect/tstamps/internal/authz"
 	"github.com/havspect/tstamps/internal/clock"
@@ -25,7 +26,7 @@ var ErrProjectNotInPersonTeams = errors.New("the project is not in this person's
 type Service struct {
 	repo    Repository
 	uow     UnitOfWork
-	audit   AuditRecorder
+	audit   audit.Recorder
 	reports ReportSource
 	clock   clock.Clock
 }
@@ -40,7 +41,7 @@ type userWeek struct {
 func NewService(
 	repo Repository,
 	uow UnitOfWork,
-	audit AuditRecorder,
+	audit audit.Recorder,
 	reports ReportSource,
 	clk clock.Clock,
 ) *Service {
@@ -727,8 +728,5 @@ func (s *Service) fill(
 }
 
 func (s *Service) record(ctx context.Context, action string, targetID uint, changes any) error {
-	if s.audit == nil {
-		return nil
-	}
 	return s.audit.Record(ctx, action, "plan", targetID, changes)
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/havspect/tstamps/internal/audit"
 	"github.com/havspect/tstamps/internal/auth"
 	"github.com/havspect/tstamps/internal/authz"
 	"github.com/havspect/tstamps/internal/clock"
@@ -14,13 +15,13 @@ import (
 type Service struct {
 	repo         Repository
 	uow          UnitOfWork
-	auditor      Auditor
+	auditor      audit.Recorder
 	timerStopper TimerStopper
 	clock        clock.Clock
 }
 
 // New creates a new user Service.
-func New(repo Repository, uow UnitOfWork, auditor Auditor, stopper TimerStopper, clk clock.Clock) *Service {
+func New(repo Repository, uow UnitOfWork, auditor audit.Recorder, stopper TimerStopper, clk clock.Clock) *Service {
 	if clk == nil {
 		clk = clock.System{}
 	}
@@ -107,14 +108,16 @@ func (s *Service) CreateUser(ctx context.Context, in CreateInput) (*User, string
 		UpdatedAt:          now,
 	}
 
-	if err := s.repo.Create(ctx, u); err != nil {
-		return nil, "", err
-	}
-
-	if s.auditor != nil {
-		_ = s.auditor.Record(ctx, "user.create", "user", u.ID, map[string]any{
+	err = s.uow.Run(ctx, func(ctx context.Context) error {
+		if err := s.repo.Create(ctx, u); err != nil {
+			return err
+		}
+		return s.auditor.Record(ctx, "user.create", "user", u.ID, map[string]any{
 			"after": auditFields(u),
 		})
+	})
+	if err != nil {
+		return nil, "", err
 	}
 
 	return u, password, nil
@@ -194,11 +197,11 @@ func (s *Service) UpdateUser(ctx context.Context, in UpdateInput) (*User, error)
 			return err
 		}
 
-		if s.auditor != nil {
-			_ = s.auditor.Record(ctx, "user.update", "user", in.ID, map[string]any{
-				"before": auditFields(before),
-				"after":  auditFields(&after),
-			})
+		if err := s.auditor.Record(ctx, "user.update", "user", in.ID, map[string]any{
+			"before": auditFields(before),
+			"after":  auditFields(&after),
+		}); err != nil {
+			return err
 		}
 
 		result = &after
@@ -256,10 +259,10 @@ func (s *Service) ResetPassword(ctx context.Context, id uint) (string, error) {
 			return err
 		}
 
-		if s.auditor != nil {
-			_ = s.auditor.Record(ctx, "user.password.reset", "user", id, map[string]any{
-				"before": before,
-			})
+		if err := s.auditor.Record(ctx, "user.password.reset", "user", id, map[string]any{
+			"before": before,
+		}); err != nil {
+			return err
 		}
 
 		return nil
@@ -317,10 +320,10 @@ func (s *Service) ChangeOwnPassword(ctx context.Context, currentPass, newPass st
 			return err
 		}
 
-		if s.auditor != nil {
-			_ = s.auditor.Record(ctx, "user.password.change", "user", u.ID, map[string]any{
-				"after": auditFields(u),
-			})
+		if err := s.auditor.Record(ctx, "user.password.change", "user", u.ID, map[string]any{
+			"after": auditFields(u),
+		}); err != nil {
+			return err
 		}
 
 		return nil
@@ -400,14 +403,15 @@ func (s *Service) CreatePersonalToken(ctx context.Context, name string) (*APITok
 		CreatedAt:   now,
 	}
 
-	if err := s.repo.CreateAPIToken(ctx, t); err != nil {
-		return nil, "", err
-	}
-
-	if s.auditor != nil {
-		_ = s.auditor.Record(ctx, "token.create", "token", t.ID, map[string]any{
+	if err := s.uow.Run(ctx, func(ctx context.Context) error {
+		if err := s.repo.CreateAPIToken(ctx, t); err != nil {
+			return err
+		}
+		return s.auditor.Record(ctx, "token.create", "token", t.ID, map[string]any{
 			"name": name,
 		})
+	}); err != nil {
+		return nil, "", err
 	}
 
 	return t, token, nil
@@ -420,15 +424,12 @@ func (s *Service) RevokePersonalToken(ctx context.Context, id uint) error {
 		return err
 	}
 
-	if err := s.repo.RevokeAPIToken(ctx, id, p.UserID); err != nil {
-		return err
-	}
-
-	if s.auditor != nil {
-		_ = s.auditor.Record(ctx, "token.revoke", "token", id, nil)
-	}
-
-	return nil
+	return s.uow.Run(ctx, func(ctx context.Context) error {
+		if err := s.repo.RevokeAPIToken(ctx, id, p.UserID); err != nil {
+			return err
+		}
+		return s.auditor.Record(ctx, "token.revoke", "token", id, nil)
+	})
 }
 
 // ListPersonalTokens returns all personal API tokens for the current user.

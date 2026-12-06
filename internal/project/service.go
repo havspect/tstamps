@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/havspect/tstamps/internal/audit"
 	"github.com/havspect/tstamps/internal/auth"
 	"github.com/havspect/tstamps/internal/authz"
 	"github.com/havspect/tstamps/internal/clock"
@@ -13,7 +14,7 @@ import (
 type Service struct {
 	repo  Repository
 	uow   UnitOfWork
-	audit AuditRecorder
+	audit audit.Recorder
 	teams TeamChecker
 	clock clock.Clock
 }
@@ -22,7 +23,7 @@ type Service struct {
 func NewService(
 	repo Repository,
 	uow UnitOfWork,
-	audit AuditRecorder,
+	audit audit.Recorder,
 	teams TeamChecker,
 	clk clock.Clock,
 ) *Service {
@@ -68,12 +69,9 @@ func (s *Service) CreateProject(ctx context.Context, teamID uint, name, color st
 		if err := s.repo.Create(txCtx, proj); err != nil {
 			return err
 		}
-		if s.audit != nil {
-			return s.audit.Record(txCtx, "project.create", "project", proj.ID, map[string]any{
-				"after": proj.AuditFields(),
-			})
-		}
-		return nil
+		return s.audit.Record(txCtx, "project.create", "project", proj.ID, map[string]any{
+			"after": proj.AuditFields(),
+		})
 	})
 	if err != nil {
 		return nil, err
@@ -158,13 +156,11 @@ func (s *Service) UpdateProject(ctx context.Context, id uint, teamID *uint, name
 			return err
 		}
 
-		if s.audit != nil {
-			if err := s.audit.Record(txCtx, "project.update", "project", id, map[string]any{
-				"before": beforeAudit,
-				"after":  after.AuditFields(),
-			}); err != nil {
-				return err
-			}
+		if err := s.audit.Record(txCtx, "project.update", "project", id, map[string]any{
+			"before": beforeAudit,
+			"after":  after.AuditFields(),
+		}); err != nil {
+			return err
 		}
 
 		updated = after
@@ -207,13 +203,10 @@ func (s *Service) ArchiveProject(ctx context.Context, id uint) error {
 			return err
 		}
 
-		if s.audit != nil {
-			return s.audit.Record(txCtx, "project.archive", "project", id, map[string]any{
-				"before": beforeAudit,
-				"after":  after.AuditFields(),
-			})
-		}
-		return nil
+		return s.audit.Record(txCtx, "project.archive", "project", id, map[string]any{
+			"before": beforeAudit,
+			"after":  after.AuditFields(),
+		})
 	})
 }
 
@@ -253,13 +246,11 @@ func (s *Service) RestoreProject(ctx context.Context, id uint) (*Project, error)
 			return err
 		}
 
-		if s.audit != nil {
-			if err := s.audit.Record(txCtx, "project.restore", "project", id, map[string]any{
-				"before": beforeAudit,
-				"after":  after.AuditFields(),
-			}); err != nil {
-				return err
-			}
+		if err := s.audit.Record(txCtx, "project.restore", "project", id, map[string]any{
+			"before": beforeAudit,
+			"after":  after.AuditFields(),
+		}); err != nil {
+			return err
 		}
 
 		restored = after

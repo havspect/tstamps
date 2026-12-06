@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/havspect/tstamps/internal/auth"
 	"github.com/havspect/tstamps/internal/entry"
 	"github.com/havspect/tstamps/internal/project"
 )
@@ -276,42 +275,6 @@ func TestProjectRepositoryLifecycle(t *testing.T) {
 	restored, err := projectRepo.GetByID(wsCtx, p.ID)
 	if err != nil || restored.ArchivedAt != nil {
 		t.Fatalf("expected project to be restored: %+v", restored)
-	}
-}
-
-func TestEntryProjectAuditRecorder(t *testing.T) {
-	db := newTestDB(t)
-	auditRepo := NewAuditRepository(db)
-	adapter := NewAuditRecorderAdapter(auditRepo)
-
-	ctx := context.Background()
-	ws := &Workspace{Slug: "audit-test"}
-	db.WithContext(ctx).Create(ws)
-	wsCtx := WithWorkspaceID(ctx, ws.ID)
-
-	principal := &auth.Principal{
-		WorkspaceID: ws.ID,
-		UserID:      42,
-		Roles:       []string{"admin"},
-	}
-	actorCtx := auth.WithPrincipal(wsCtx, principal)
-
-	err := adapter.Record(actorCtx, "project.create", "project", 1, map[string]any{
-		"name": "New Project",
-	})
-	if err != nil {
-		t.Fatalf("Record audit: %v", err)
-	}
-
-	var logs []AuditLog
-	if err := db.WithContext(wsCtx).Find(&logs).Error; err != nil {
-		t.Fatalf("query audit_log: %v", err)
-	}
-	if len(logs) != 1 {
-		t.Fatalf("expected 1 audit log, got %d", len(logs))
-	}
-	if logs[0].Action != "project.create" || logs[0].ActorUserID != 42 || logs[0].ActorRole != "admin" {
-		t.Errorf("audit log mismatch: %+v", logs[0])
 	}
 }
 

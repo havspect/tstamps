@@ -48,11 +48,6 @@ type UnitOfWork interface {
 	Run(ctx context.Context, fn func(ctx context.Context) error) error
 }
 
-// AuditRecorder records one immutable audit event.
-type AuditRecorder interface {
-	Record(ctx context.Context, action, targetType string, targetID uint, changes any) error
-}
-
 // Project is the part of a project planning needs.
 type Project struct {
 	ID         uint

@@ -2,15 +2,10 @@ package gorm
 
 import (
 	"context"
-	"encoding/json"
-	"time"
 
 	"gorm.io/gorm"
 
 	"github.com/havspect/tstamps/internal/audit"
-	"github.com/havspect/tstamps/internal/auth"
-	"github.com/havspect/tstamps/internal/entry"
-	"github.com/havspect/tstamps/internal/project"
 )
 
 // AuditRepository implements audit.Repository using GORM.
@@ -107,50 +102,4 @@ func (r *AuditRepository) Query(ctx context.Context, filter audit.QueryFilter) (
 		out = append(out, toAuditDomain(&rows[i]))
 	}
 	return out, nil
-}
-
-// AuditRecorderAdapter adapts AuditRepository to entry.AuditRecorder and project.AuditRecorder.
-type AuditRecorderAdapter struct {
-	repo *AuditRepository
-}
-
-// NewAuditRecorderAdapter creates an AuditRecorderAdapter.
-func NewAuditRecorderAdapter(repo *AuditRepository) *AuditRecorderAdapter {
-	return &AuditRecorderAdapter{repo: repo}
-}
-
-var _ entry.AuditRecorder = (*AuditRecorderAdapter)(nil)
-var _ project.AuditRecorder = (*AuditRecorderAdapter)(nil)
-
-// Record records an action with structured changes.
-func (a *AuditRecorderAdapter) Record(ctx context.Context, action string, targetType string, targetID uint, changes any) error {
-	changesJSON, err := json.Marshal(changes)
-	if err != nil {
-		return err
-	}
-
-	var actorUserID uint
-	var actorRole string
-	var actorClientID string
-	var actorTokenID *uint
-
-	if p, ok := auth.PrincipalFrom(ctx); ok && p != nil {
-		actorUserID = p.UserID
-		actorClientID = p.ClientID
-		actorRole = p.PrimaryRole()
-	}
-
-	evt := &audit.AuditEvent{
-		At:            time.Now(),
-		ActorUserID:   actorUserID,
-		ActorTokenID:  actorTokenID,
-		ActorClientID: actorClientID,
-		ActorRole:     actorRole,
-		Action:        action,
-		TargetType:    targetType,
-		TargetID:      targetID,
-		Changes:       string(changesJSON),
-		CreatedAt:     time.Now(),
-	}
-	return a.repo.Record(ctx, evt)
 }
