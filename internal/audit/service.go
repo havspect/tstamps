@@ -49,13 +49,7 @@ func (s *Service) Record(ctx context.Context, action, targetType string, targetI
 				tokenID = &uTid
 			}
 		}
-		if p.IsAdmin() {
-			actorRole = "admin"
-		} else if p.HasRole("lead") {
-			actorRole = "lead"
-		} else if len(p.Roles) > 0 {
-			actorRole = p.Roles[0]
-		}
+		actorRole = p.PrimaryRole()
 	}
 
 	changesStr := "{}"
@@ -99,12 +93,9 @@ func (s *Service) Record(ctx context.Context, action, targetType string, targetI
 
 // Query retrieves audit events matching filter. Only administrators are authorized.
 func (s *Service) Query(ctx context.Context, filter QueryFilter) ([]AuditEvent, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
-	}
-	if !p.IsAdmin() {
-		return nil, authz.ErrForbidden
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckViewAudit(p); err != nil {
+		return nil, err
 	}
 
 	if filter.Limit <= 0 {

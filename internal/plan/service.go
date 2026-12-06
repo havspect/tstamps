@@ -23,12 +23,11 @@ var ErrProjectNotInPersonTeams = errors.New("the project is not in this person's
 
 // Service enforces the planning rules over the repository.
 type Service struct {
-	repo       Repository
-	uow        UnitOfWork
-	audit      AuditRecorder
-	reports    ReportSource
-	authorizer authz.Authorizer
-	clock      clock.Clock
+	repo    Repository
+	uow     UnitOfWork
+	audit   AuditRecorder
+	reports ReportSource
+	clock   clock.Clock
 }
 
 // userWeek keys a person's capacity override by person and week.
@@ -43,13 +42,12 @@ func NewService(
 	uow UnitOfWork,
 	audit AuditRecorder,
 	reports ReportSource,
-	authorizer authz.Authorizer,
 	clk clock.Clock,
 ) *Service {
 	if clk == nil {
 		clk = clock.System{}
 	}
-	return &Service{repo: repo, uow: uow, audit: audit, reports: reports, authorizer: authorizer, clock: clk}
+	return &Service{repo: repo, uow: uow, audit: audit, reports: reports, clock: clk}
 }
 
 // SeedInput fills a month's plan from the previous month's logged hours.
@@ -70,12 +68,12 @@ type RepeatInput struct {
 	DryRun    bool
 }
 
-func principal(ctx context.Context) (*auth.Principal, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
+func personTeamIDs(person *Person) []uint {
+	ids := make([]uint, len(person.Teams))
+	for i, t := range person.Teams {
+		ids[i] = t.ID
 	}
-	return p, nil
+	return ids
 }
 
 func hasTeam(person Person, teamID uint) bool {
@@ -87,43 +85,10 @@ func hasTeam(person Person, teamID uint) bool {
 	return false
 }
 
-// mayPlanPerson is the half of the rule authz cannot see: a lead plans people
-// of a team they lead, plus themselves.
-func mayPlanPerson(p *auth.Principal, person *Person) bool {
-	if p.IsAdmin() || person.UserID == p.UserID {
-		return true
-	}
-	for _, teamID := range p.LedTeamIDs {
-		if hasTeam(*person, teamID) {
-			return true
-		}
-	}
-	return false
-}
-
-// mayReadVacations lets a person read their own time off, an admin read any,
-// and a lead read anyone in a team they lead.
-func mayReadVacations(p *auth.Principal, person *Person) bool {
-	if p.IsAdmin() || person.UserID == p.UserID {
-		return true
-	}
-	for _, teamID := range p.LedTeamIDs {
-		if hasTeam(*person, teamID) {
-			return true
-		}
-	}
-	return false
-}
-
-// Readable reports whether the caller may see this cell with its project name.
-// Cells they may not see are summed into the board's "other" hours instead.
-func (s *Service) readable(p *auth.Principal, cell Cell) bool {
-	return p.IsAdmin() || cell.UserID == p.UserID || p.LeadsTeam(cell.TeamID)
-}
-
 // List returns the board for a range, narrowed to what the caller may read.
 func (s *Service) List(ctx context.Context, filter Filter) (*Board, error) {
-	p, err := principal(ctx)
+	p, _ := auth.PrincipalFrom(ctx)
+	rs, err := authz.ReadScope(p)
 	if err != nil {
 		return nil, err
 	}
@@ -135,26 +100,23 @@ func (s *Service) List(ctx context.Context, filter Filter) (*Board, error) {
 	if err != nil {
 		return nil, err
 	}
-	if filter.TeamID != 0 && !p.IsAdmin() && !p.LeadsTeam(filter.TeamID) {
+	if filter.TeamID != 0 && !rs.IncludesTeam(filter.TeamID) {
 		return nil, authz.ErrForbidden
 	}
-	if filter.UserID != 0 && filter.UserID != p.UserID {
-		if !p.IsAdmin() && !p.HasRole("lead") {
-			return nil, authz.ErrForbidden
-		}
+	if filter.UserID != 0 && filter.UserID != rs.SelfUserID && !rs.CanViewOthers() {
+		return nil, authz.ErrForbidden
 	}
 
 	eligible := make(map[uint]Person, len(people))
 	for _, person := range people {
-		switch {
-		case filter.TeamID != 0 && !hasTeam(person, filter.TeamID):
-		case filter.UserID != 0 && person.UserID != filter.UserID:
-		case p.IsAdmin() || person.UserID == p.UserID:
+		if filter.TeamID != 0 && !hasTeam(person, filter.TeamID) {
+			continue
+		}
+		if filter.UserID != 0 && person.UserID != filter.UserID {
+			continue
+		}
+		if rs.IncludesPerson(person.UserID, personTeamIDs(&person)) {
 			eligible[person.UserID] = person
-		case p.HasRole("lead"):
-			if mayPlanPerson(p, &person) {
-				eligible[person.UserID] = person
-			}
 		}
 	}
 
@@ -183,7 +145,7 @@ func (s *Service) List(ctx context.Context, filter Filter) (*Board, error) {
 		if _, ok := eligible[cell.UserID]; !ok {
 			continue
 		}
-		if !s.readable(p, cell) {
+		if !rs.IncludesCell(cell.UserID, cell.TeamID) {
 			if other[cell.UserID] == nil {
 				other[cell.UserID] = map[time.Time]int{}
 			}
@@ -264,7 +226,7 @@ func (s *Service) List(ctx context.Context, filter Filter) (*Board, error) {
 // no-op so an agent can retry safely. The project must be one of the person's
 // teams (ADR-0023).
 func (s *Service) Set(ctx context.Context, userID, projectID uint, weekStart time.Time, hours int) (*Plan, error) {
-	p, err := principal(ctx)
+	p, err := authz.Principal(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -284,11 +246,12 @@ func (s *Service) Set(ctx context.Context, userID, projectID uint, weekStart tim
 	if project.ArchivedAt != nil {
 		return nil, ErrProjectNotPlannable
 	}
-	if err := s.authorizer.Check(ctx, p, authz.ActionManagePlan, authz.PlanResource{UserID: userID, TeamID: project.TeamID}); err != nil {
+	if err := authz.CheckManagePlan(p, authz.Plan{
+		UserID:        userID,
+		PersonTeamIDs: personTeamIDs(person),
+		ProjectTeamID: project.TeamID,
+	}); err != nil {
 		return nil, err
-	}
-	if !mayPlanPerson(p, person) {
-		return nil, authz.ErrForbidden
 	}
 	// The project must be one of the person's teams, or their lead cannot read
 	// the cell. Zero hours still clears a cell written before this rule (ADR-0023).
@@ -365,7 +328,7 @@ type VacationQuery struct {
 // ListVacations returns readable vacations, newest first: the caller's own, a
 // lead's team members', or every person's for an admin.
 func (s *Service) ListVacations(ctx context.Context, q VacationQuery) ([]Vacation, error) {
-	p, err := principal(ctx)
+	p, err := authz.Principal(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -377,8 +340,11 @@ func (s *Service) ListVacations(ctx context.Context, q VacationQuery) ([]Vacatio
 	if err != nil {
 		return nil, err
 	}
-	if !mayReadVacations(p, person) {
-		return nil, authz.ErrForbidden
+	if err := authz.CheckViewVacations(p, authz.Person{
+		UserID:  person.UserID,
+		TeamIDs: personTeamIDs(person),
+	}); err != nil {
+		return nil, err
 	}
 	vacations, err := s.repo.ListVacations(ctx, VacationFilter{UserID: target, From: q.From, To: q.To})
 	if err != nil {
@@ -405,11 +371,8 @@ func validVacationHours(h, daily float64) bool {
 // own; nobody records leave for someone else. A first or last date on a weekend
 // keeps zero hours because weekends never lower capacity.
 func (s *Service) AddVacation(ctx context.Context, in VacationInput) (*Vacation, error) {
-	p, err := principal(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.authorizer.Check(ctx, p, authz.ActionManageVacation, authz.VacationResource{UserID: p.UserID}); err != nil {
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckManageVacation(p); err != nil {
 		return nil, err
 	}
 	start, end := Date(in.StartDate), Date(in.EndDate)
@@ -470,11 +433,8 @@ func (s *Service) AddVacation(ctx context.Context, in VacationInput) (*Vacation,
 
 // DeleteVacation removes one of the caller's own vacations.
 func (s *Service) DeleteVacation(ctx context.Context, id uint) error {
-	p, err := principal(ctx)
-	if err != nil {
-		return err
-	}
-	if err := s.authorizer.Check(ctx, p, authz.ActionManageVacation, authz.VacationResource{UserID: p.UserID}); err != nil {
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckManageVacation(p); err != nil {
 		return err
 	}
 	return s.repo.DeleteVacation(ctx, id, p.UserID)
@@ -484,7 +444,7 @@ func (s *Service) DeleteVacation(ctx context.Context, id uint) error {
 // their weekly default deletes the override, and deleting a missing override is
 // a no-op so an agent can retry safely.
 func (s *Service) SetAvailability(ctx context.Context, userID uint, weekStart time.Time, hours int) (*Availability, error) {
-	p, err := principal(ctx)
+	p, err := authz.Principal(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -497,17 +457,10 @@ func (s *Service) SetAvailability(ctx context.Context, userID uint, weekStart ti
 	if err != nil {
 		return nil, err
 	}
-	// An override has no project or team of its own. ActionManagePlan needs a
-	// team, so it is checked against any team the caller leads; mayPlanPerson
-	// then narrows that to the caller's people and their own row.
-	if !mayPlanPerson(p, person) {
-		return nil, authz.ErrForbidden
-	}
-	teamID := uint(0)
-	if !p.IsAdmin() && len(p.LedTeamIDs) > 0 {
-		teamID = p.LedTeamIDs[0]
-	}
-	if err := s.authorizer.Check(ctx, p, authz.ActionManagePlan, authz.PlanResource{UserID: person.UserID, TeamID: teamID}); err != nil {
+	if err := authz.CheckManageAvailability(p, authz.Person{
+		UserID:  person.UserID,
+		TeamIDs: personTeamIDs(person),
+	}); err != nil {
 		return nil, err
 	}
 	now := s.clock.Now()
@@ -562,7 +515,7 @@ func (s *Service) SetAvailability(ctx context.Context, userID uint, weekStart ti
 // Seed splits the previous month's logged hours per person and project evenly
 // across the target month's weeks, filling empty cells only.
 func (s *Service) Seed(ctx context.Context, in SeedInput) (*Summary, error) {
-	p, err := principal(ctx)
+	p, err := authz.Principal(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -641,7 +594,8 @@ func (s *Service) Seed(ctx context.Context, in SeedInput) (*Summary, error) {
 
 // Repeat copies one week's visible plan into the weeks after it.
 func (s *Service) Repeat(ctx context.Context, in RepeatInput) (*Summary, error) {
-	p, err := principal(ctx)
+	p, _ := auth.PrincipalFrom(ctx)
+	rs, err := authz.ReadScope(p)
 	if err != nil {
 		return nil, err
 	}
@@ -656,7 +610,7 @@ func (s *Service) Repeat(ctx context.Context, in RepeatInput) (*Summary, error) 
 	}
 	ids := make([]uint, 0, len(people))
 	for _, person := range people {
-		if person.Active && (p.IsAdmin() || mayPlanPerson(p, &person) || person.UserID == p.UserID) {
+		if person.Active && rs.IncludesPerson(person.UserID, personTeamIDs(&person)) {
 			ids = append(ids, person.UserID)
 		}
 	}
@@ -672,7 +626,7 @@ func (s *Service) Repeat(ctx context.Context, in RepeatInput) (*Summary, error) 
 	err = s.uow.Run(ctx, func(txCtx context.Context) error {
 		cache := map[uint]*Person{}
 		for _, cell := range source {
-			if cell.Hours == 0 || !s.readable(p, cell) {
+			if cell.Hours == 0 || !rs.IncludesCell(cell.UserID, cell.TeamID) {
 				continue
 			}
 			person := cache[cell.UserID]
@@ -724,9 +678,16 @@ func (s *Service) fill(
 		sum.skip(userID, projectID, week, SkipFrozen)
 		return nil
 	}
-	if !mayPlanPerson(p, person) {
-		sum.skip(userID, projectID, week, SkipForbidden)
-		return nil
+	if err := authz.CheckManagePlan(p, authz.Plan{
+		UserID:        userID,
+		PersonTeamIDs: personTeamIDs(person),
+		ProjectTeamID: teamID,
+	}); err != nil {
+		if errors.Is(err, authz.ErrForbidden) {
+			sum.skip(userID, projectID, week, SkipForbidden)
+			return nil
+		}
+		return err
 	}
 	project, err := s.repo.GetProject(ctx, projectID)
 	if err != nil {
@@ -739,13 +700,6 @@ func (s *Service) fill(
 	if !hasTeam(*person, project.TeamID) {
 		sum.skip(userID, projectID, week, SkipOtherTeam)
 		return nil
-	}
-	if err := s.authorizer.Check(ctx, p, authz.ActionManagePlan, authz.PlanResource{UserID: userID, TeamID: teamID}); err != nil {
-		if err == authz.ErrForbidden {
-			sum.skip(userID, projectID, week, SkipForbidden)
-			return nil
-		}
-		return err
 	}
 	before, err := s.repo.Get(ctx, userID, projectID, week)
 	if err != nil {

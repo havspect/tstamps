@@ -30,21 +30,10 @@ func New(repo Repository, archiver ProjectArchiver, auditor Auditor, clk clock.C
 	}
 }
 
-func requireAdmin(ctx context.Context) (*auth.Principal, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
-	}
-	if !p.IsAdmin() {
-		return nil, authz.ErrForbidden
-	}
-	return p, nil
-}
-
 // CreateTeam creates a new team and records an audit event. Requires administrator role.
 func (s *Service) CreateTeam(ctx context.Context, name string) (*Team, error) {
-	p, err := requireAdmin(ctx)
-	if err != nil {
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckManageTeam(p); err != nil {
 		return nil, err
 	}
 
@@ -76,7 +65,8 @@ func (s *Service) CreateTeam(ctx context.Context, name string) (*Team, error) {
 
 // RenameTeam renames an existing team and records an audit event. Requires administrator role.
 func (s *Service) RenameTeam(ctx context.Context, id uint, name string) (*Team, error) {
-	if _, err := requireAdmin(ctx); err != nil {
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckManageTeam(p); err != nil {
 		return nil, err
 	}
 
@@ -111,7 +101,8 @@ func (s *Service) RenameTeam(ctx context.Context, id uint, name string) (*Team, 
 
 // ArchiveTeam archives a team and cascades archiving to all of its projects. Requires administrator role.
 func (s *Service) ArchiveTeam(ctx context.Context, id uint) error {
-	if _, err := requireAdmin(ctx); err != nil {
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckManageTeam(p); err != nil {
 		return err
 	}
 
@@ -146,7 +137,8 @@ func (s *Service) ArchiveTeam(ctx context.Context, id uint) error {
 
 // ReplaceMembers atomically replaces a team's memberships and records an audit event. Requires administrator role.
 func (s *Service) ReplaceMembers(ctx context.Context, teamID uint, members []MembershipInput) error {
-	if _, err := requireAdmin(ctx); err != nil {
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckManageTeam(p); err != nil {
 		return err
 	}
 
@@ -169,10 +161,7 @@ func (s *Service) ReplaceMembers(ctx context.Context, teamID uint, members []Mem
 	}
 
 	now := s.clock.Now()
-	var wsID uint
-	if p, ok := auth.PrincipalFrom(ctx); ok && p != nil {
-		wsID = p.WorkspaceID
-	}
+	wsID := p.WorkspaceID
 
 	domMembers := make([]Membership, 0, len(members))
 	for _, m := range members {
@@ -200,12 +189,9 @@ func (s *Service) ReplaceMembers(ctx context.Context, teamID uint, members []Mem
 
 // ListTeams lists all teams with their memberships. Requires admin or lead role.
 func (s *Service) ListTeams(ctx context.Context, includeArchived bool) ([]TeamWithMembers, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
-	}
-	if !p.IsAdmin() && !p.HasRole("lead") {
-		return nil, authz.ErrForbidden
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckViewTeam(p, authz.Team{}); err != nil {
+		return nil, err
 	}
 
 	return s.repo.List(ctx, includeArchived)
@@ -213,12 +199,9 @@ func (s *Service) ListTeams(ctx context.Context, includeArchived bool) ([]TeamWi
 
 // GetByID returns the specified team. Requires admin or lead of the team.
 func (s *Service) GetByID(ctx context.Context, id uint) (*Team, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
-	}
-	if !p.IsAdmin() && !(p.HasRole("lead") && p.LeadsTeam(id)) {
-		return nil, authz.ErrForbidden
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckViewTeam(p, authz.Team{ID: id}); err != nil {
+		return nil, err
 	}
 
 	return s.repo.GetByID(ctx, id)

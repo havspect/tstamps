@@ -12,12 +12,11 @@ import (
 
 // Service provides entry domain operations enforcing authorization and invariant rules.
 type Service struct {
-	repo       Repository
-	uow        UnitOfWork
-	audit      AuditRecorder
-	projects   ProjectChecker
-	authorizer authz.Authorizer
-	clock      clock.Clock
+	repo     Repository
+	uow      UnitOfWork
+	audit    AuditRecorder
+	projects ProjectChecker
+	clock    clock.Clock
 }
 
 // NewService creates a new entry domain Service.
@@ -26,16 +25,14 @@ func NewService(
 	uow UnitOfWork,
 	audit AuditRecorder,
 	projects ProjectChecker,
-	authorizer authz.Authorizer,
 	clk clock.Clock,
 ) *Service {
 	return &Service{
-		repo:       repo,
-		uow:        uow,
-		audit:      audit,
-		projects:   projects,
-		authorizer: authorizer,
-		clock:      clk,
+		repo:     repo,
+		uow:      uow,
+		audit:    audit,
+		projects: projects,
+		clock:    clk,
 	}
 }
 
@@ -46,11 +43,8 @@ func (s *Service) LogEntry(
 	start, end time.Time,
 	tz, note string,
 ) (*Entry, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
-	}
-	if err := s.authorizer.Check(ctx, p, authz.ActionLogEntry, authz.EntryResource{UserID: p.UserID, ProjectID: projectID}); err != nil {
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckLogEntry(p); err != nil {
 		return nil, err
 	}
 
@@ -103,19 +97,19 @@ func (s *Service) PatchEntry(
 	timezone *string,
 	note *string,
 ) (*Entry, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
+	p, err := authz.Principal(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	var updated *Entry
-	err := s.uow.Run(ctx, func(txCtx context.Context) error {
+	err = s.uow.Run(ctx, func(txCtx context.Context) error {
 		e, err := s.repo.GetByID(txCtx, id)
 		if err != nil || e == nil || e.DeletedAt != nil {
 			return ErrNotFound
 		}
 
-		if err := s.authorizer.Check(txCtx, p, authz.ActionModifyEntry, authz.EntryResource{UserID: e.UserID, ProjectID: e.ProjectID}); err != nil {
+		if err := authz.CheckModifyEntry(p, authz.Entry{UserID: e.UserID}); err != nil {
 			return err
 		}
 
@@ -187,9 +181,9 @@ func (s *Service) PatchEntry(
 
 // DeleteEntry soft-deletes a live entry.
 func (s *Service) DeleteEntry(ctx context.Context, id uint) error {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return authz.ErrUnauthorized
+	p, err := authz.Principal(ctx)
+	if err != nil {
+		return err
 	}
 
 	return s.uow.Run(ctx, func(txCtx context.Context) error {
@@ -198,7 +192,7 @@ func (s *Service) DeleteEntry(ctx context.Context, id uint) error {
 			return ErrNotFound
 		}
 
-		if err := s.authorizer.Check(txCtx, p, authz.ActionDeleteEntry, authz.EntryResource{UserID: e.UserID, ProjectID: e.ProjectID}); err != nil {
+		if err := authz.CheckDeleteEntry(p, authz.Entry{UserID: e.UserID}); err != nil {
 			return err
 		}
 
@@ -208,19 +202,19 @@ func (s *Service) DeleteEntry(ctx context.Context, id uint) error {
 
 // RestoreEntry restores a soft-deleted entry (admin only, audited).
 func (s *Service) RestoreEntry(ctx context.Context, id uint) (*Entry, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
+	p, err := authz.Principal(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	var restored *Entry
-	err := s.uow.Run(ctx, func(txCtx context.Context) error {
+	err = s.uow.Run(ctx, func(txCtx context.Context) error {
 		before, err := s.repo.GetByID(txCtx, id)
 		if err != nil || before == nil {
 			return ErrNotFound
 		}
 
-		if err := s.authorizer.Check(txCtx, p, authz.ActionRestoreEntry, authz.EntryResource{UserID: before.UserID, ProjectID: before.ProjectID}); err != nil {
+		if err := authz.CheckRestoreEntry(p); err != nil {
 			return err
 		}
 
@@ -257,11 +251,8 @@ func (s *Service) RestoreEntry(ctx context.Context, id uint) (*Entry, error) {
 
 // StartTimer starts a running timer for the authenticated user.
 func (s *Service) StartTimer(ctx context.Context, projectID uint, tz, note string) (*Entry, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
-	}
-	if err := s.authorizer.Check(ctx, p, authz.ActionLogEntry, authz.EntryResource{UserID: p.UserID, ProjectID: projectID}); err != nil {
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckLogEntry(p); err != nil {
 		return nil, err
 	}
 
@@ -318,19 +309,19 @@ func (s *Service) StartTimer(ctx context.Context, projectID uint, tz, note strin
 
 // StopTimer stops the user's running entry.
 func (s *Service) StopTimer(ctx context.Context, note *string) (*Entry, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
+	p, err := authz.Principal(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	var stopped *Entry
-	err := s.uow.Run(ctx, func(txCtx context.Context) error {
+	err = s.uow.Run(ctx, func(txCtx context.Context) error {
 		running, err := s.repo.GetRunning(txCtx, p.UserID)
 		if err != nil || running == nil {
 			return ErrNotFound
 		}
 
-		if err := s.authorizer.Check(txCtx, p, authz.ActionModifyEntry, authz.EntryResource{UserID: running.UserID, ProjectID: running.ProjectID}); err != nil {
+		if err := authz.CheckModifyEntry(p, authz.Entry{UserID: running.UserID}); err != nil {
 			return err
 		}
 
@@ -363,9 +354,9 @@ func (s *Service) StopTimer(ctx context.Context, note *string) (*Entry, error) {
 
 // GetRunning returns the user's current running timer, or nil if none.
 func (s *Service) GetRunning(ctx context.Context) (*Entry, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
+	p, err := authz.Principal(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	running, err := s.repo.GetRunning(ctx, p.UserID)
@@ -396,22 +387,24 @@ func (s *Service) ensureNoOverlap(ctx context.Context, e *Entry) error {
 
 // ListEntries returns entries matching filter within user's permissions.
 func (s *Service) ListEntries(ctx context.Context, filter ListFilter) ([]Entry, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
+	p, _ := auth.PrincipalFrom(ctx)
+	if filter.IncludeDeleted {
+		if err := authz.CheckViewDeletedEntries(p); err != nil {
+			return nil, err
+		}
 	}
 
-	if filter.IncludeDeleted && !p.IsAdmin() {
-		return nil, authz.ErrForbidden
+	rs, err := authz.ReadScope(p)
+	if err != nil {
+		return nil, err
 	}
-
 	switch {
-	case p.IsAdmin():
-	case p.HasRole("lead"):
-		filter.TeamIDs = p.LedTeamIDs
-		filter.SelfUserID = p.UserID
+	case rs.All:
+	case len(rs.TeamIDs) > 0:
+		filter.TeamIDs = rs.TeamIDs
+		filter.SelfUserID = rs.SelfUserID
 	default:
-		filter.UserID = p.UserID
+		filter.UserID = rs.SelfUserID
 	}
 
 	return s.repo.List(ctx, filter)

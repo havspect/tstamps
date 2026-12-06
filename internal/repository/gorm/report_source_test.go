@@ -92,4 +92,17 @@ func TestReportSourceScope(t *testing.T) {
 	if got := ids(in); len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("member scope = %v, want %v", got, want)
 	}
+
+	// Filtering to a team a lead does not lead still returns only their own
+	// entries on that team's projects, never another user's entries there.
+	in, err = source.LoadReportData(wsCtx, report.Filter{
+		From: from, To: to, TeamID: otherTeam.ID, TeamIDs: []uint{ledTeam.ID}, SelfUserID: lead.ID,
+	})
+	if err != nil {
+		t.Fatalf("load lead report filtered by unled team: %v", err)
+	}
+	want = []uint{entries[2].ID}
+	if got := ids(in); len(got) != 1 || got[0] != want[0] {
+		t.Errorf("lead unled team scope = %v, want %v", got, want)
+	}
 }
