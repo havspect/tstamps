@@ -1,5 +1,6 @@
 <script lang="ts">
   import Link from '../lib/Link.svelte'
+  import Logo from '../lib/Logo.svelte'
   import { router } from '../lib/router.svelte'
   import { demo } from '../lib/demo'
   import LegalLinks from '../lib/LegalLinks.svelte'
@@ -17,7 +18,7 @@
   <header slot="header" class="site-head">
     <div class="wrap head-inner wa-split">
       <a class="brand" href="/">
-        <wa-icon name="stopwatch"></wa-icon>
+        <Logo size={22} />
         Tstamps
       </a>
       <nav class="header-nav wa-cluster wa-gap-m" aria-label="Homepage">
@@ -339,7 +340,7 @@ tstamps login --url https://time.example.com/w/example.com</code></pre>
 
   <footer slot="footer" class="foot">
     <div class="wrap foot-inner wa-split wa-gap-m">
-      <span class="foot-brand"><wa-icon name="stopwatch"></wa-icon>Tstamps</span>
+      <span class="foot-brand"><Logo size={18} />Tstamps</span>
       <nav class="wa-cluster wa-gap-m" aria-label="Project links">
         <a href="/docs/">Docs</a>
         <a href="https://github.com/havspect/tstamps">GitHub</a>
@@ -420,12 +421,6 @@ tstamps login --url https://time.example.com/w/example.com</code></pre>
 
   .brand:hover {
     text-decoration: none;
-  }
-
-  .brand wa-icon,
-  .foot-brand wa-icon {
-    color: var(--wa-color-brand);
-    font-size: var(--wa-font-size-l);
   }
 
   .header-nav {
