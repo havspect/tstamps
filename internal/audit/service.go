@@ -11,8 +11,7 @@ import (
 	"github.com/havspect/tstamps/internal/clock"
 )
 
-// Service coordinates audit event creation and access control. It is the only
-// writer of audit events.
+// Service coordinates audit event creation and access control.
 type Service struct {
 	repo  Repository
 	clock clock.Clock
@@ -84,7 +83,6 @@ func (s *Service) event(ctx context.Context, action, targetType string, targetID
 	}
 }
 
-// encodeChanges renders the audited fields as the JSON stored in the event.
 func encodeChanges(changes any) (string, error) {
 	if changes == nil {
 		return "{}", nil

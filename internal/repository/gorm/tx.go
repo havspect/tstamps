@@ -36,25 +36,33 @@ func (r *TxRunner) Run(ctx context.Context, fn func(ctx context.Context) error) 
 
 // DBFrom returns the active transaction *gorm.DB from ctx if present, or fallback.WithContext(ctx) if fallback is non-nil.
 func DBFrom(ctx context.Context, fallback *gorm.DB) *gorm.DB {
-	if ctx != nil {
-		if tx, ok := ctx.Value(txKey{}).(*gorm.DB); ok && tx != nil {
-			return tx
-		}
-		if fallback != nil {
-			return fallback.WithContext(ctx)
-		}
+	if tx := txFrom(ctx); tx != nil {
+		return tx
+	}
+	if ctx != nil && fallback != nil {
+		return fallback.WithContext(ctx)
 	}
 	return fallback
+}
+
+// txFrom returns the transaction Run bound to ctx, or nil when ctx carries none.
+func txFrom(ctx context.Context) *gorm.DB {
+	if ctx == nil {
+		return nil
+	}
+	tx, ok := ctx.Value(txKey{}).(*gorm.DB)
+	if !ok || tx == nil {
+		return nil
+	}
+	return tx
 }
 
 // RequireTx returns the transaction bound to ctx and reports ErrNoTransaction
 // when the caller is not inside Run. A write that must commit with its mutation
 // uses it instead of DBFrom, which falls back to the bare handle.
 func RequireTx(ctx context.Context) (*gorm.DB, error) {
-	if ctx != nil {
-		if tx, ok := ctx.Value(txKey{}).(*gorm.DB); ok && tx != nil {
-			return tx, nil
-		}
+	if tx := txFrom(ctx); tx != nil {
+		return tx, nil
 	}
 	return nil, ErrNoTransaction
 }
