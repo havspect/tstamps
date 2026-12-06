@@ -38,9 +38,14 @@ func toAuditDomain(m *AuditLog) audit.AuditEvent {
 	}
 }
 
-// Record persists an audit event.
+// Record persists an audit event. It refuses a context that carries no
+// transaction, because an event that commits apart from its mutation is the
+// failure ADR-0013 forbids.
 func (r *AuditRepository) Record(ctx context.Context, e *audit.AuditEvent) error {
-	db := DBFrom(ctx, r.db)
+	db, err := RequireTx(ctx)
+	if err != nil {
+		return err
+	}
 	m := &AuditLog{
 		WorkspaceID:   e.WorkspaceID,
 		At:            e.At,

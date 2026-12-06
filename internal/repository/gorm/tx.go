@@ -2,9 +2,14 @@ package gorm
 
 import (
 	"context"
+	"errors"
 
 	"gorm.io/gorm"
 )
+
+// ErrNoTransaction reports a write that needs the transaction its mutation
+// opened.
+var ErrNoTransaction = errors.New("no active transaction")
 
 type txKey struct{}
 
@@ -40,4 +45,16 @@ func DBFrom(ctx context.Context, fallback *gorm.DB) *gorm.DB {
 		}
 	}
 	return fallback
+}
+
+// RequireTx returns the transaction bound to ctx and reports ErrNoTransaction
+// when the caller is not inside Run. A write that must commit with its mutation
+// uses it instead of DBFrom, which falls back to the bare handle.
+func RequireTx(ctx context.Context) (*gorm.DB, error) {
+	if ctx != nil {
+		if tx, ok := ctx.Value(txKey{}).(*gorm.DB); ok && tx != nil {
+			return tx, nil
+		}
+	}
+	return nil, ErrNoTransaction
 }
