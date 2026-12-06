@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   assignableProjects,
+  boardToday,
   bulkPreview,
   monthRange,
   nextMonth,
@@ -68,6 +69,15 @@ describe('plan ranges', () => {
     expect(periodLabel('month', '2026-11-04')).toBe('November 2026')
     expect(periodLabel('quarter', '2026-11-04')).toBe('Q4 2026')
     expect(periodLabel('quarter', '2026-02-15')).toBe('Q1 2026')
+  })
+})
+
+describe('boardToday', () => {
+  it('reads the day in the reader zone and falls back to UTC', () => {
+    const now = new Date('2026-12-31T23:30:00Z')
+    expect(boardToday('Pacific/Kiritimati', now)).toBe('2027-01-01')
+    expect(boardToday('UTC', now)).toBe('2026-12-31')
+    expect(boardToday('Mars/Olympus', now)).toBe('2026-12-31')
   })
 })
 

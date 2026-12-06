@@ -149,6 +149,13 @@ export function monthRange(value: string): { from: string; to: string } {
   return planRange('month', `${value}-01`)
 }
 
+// boardToday is the calendar date in the reader's zone, so the board's default
+// month matches the month the server would compute. An unknown zone is UTC, the
+// fallback the Go side makes for a profile it cannot read.
+export function boardToday(timezone: string, now: Date = new Date()): string {
+  return zoneDay(now, timezone)
+}
+
 // weekEnded mirrors plan.Ended: the week that starts on the Monday weekStart is
 // history from the following Monday's midnight in the planned person's own
 // timezone, so the current week stays editable. A timezone Intl cannot read is
