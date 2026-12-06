@@ -33,17 +33,6 @@ func New(repo Repository, uow UnitOfWork, auditor Auditor, stopper TimerStopper,
 	}
 }
 
-func requireAdmin(ctx context.Context) (*auth.Principal, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
-	}
-	if !p.IsAdmin() {
-		return nil, authz.ErrForbidden
-	}
-	return p, nil
-}
-
 func auditFields(u *User) map[string]any {
 	if u == nil {
 		return nil
@@ -64,8 +53,8 @@ func auditFields(u *User) map[string]any {
 
 // CreateUser provisions a new user with a generated password and must_change_password=true. Requires administrator role.
 func (s *Service) CreateUser(ctx context.Context, in CreateInput) (*User, string, error) {
-	p, err := requireAdmin(ctx)
-	if err != nil {
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckManageUsers(p); err != nil {
 		return nil, "", err
 	}
 
@@ -134,7 +123,8 @@ func (s *Service) CreateUser(ctx context.Context, in CreateInput) (*User, string
 // UpdateUser applies modifications to a user account, enforcing the last active admin invariant
 // and cascading deactivation (stopping running timers and revoking OAuth and personal tokens). Requires administrator role.
 func (s *Service) UpdateUser(ctx context.Context, in UpdateInput) (*User, error) {
-	if _, err := requireAdmin(ctx); err != nil {
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckManageUsers(p); err != nil {
 		return nil, err
 	}
 
@@ -223,7 +213,8 @@ func (s *Service) UpdateUser(ctx context.Context, in UpdateInput) (*User, error)
 
 // ResetPassword resets a user's password, invalidates all sessions and tokens, and marks must_change_password=true. Requires administrator role.
 func (s *Service) ResetPassword(ctx context.Context, id uint) (string, error) {
-	if _, err := requireAdmin(ctx); err != nil {
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckManageUsers(p); err != nil {
 		return "", err
 	}
 
@@ -282,9 +273,9 @@ func (s *Service) ResetPassword(ctx context.Context, id uint) (string, error) {
 
 // ChangeOwnPassword allows an authenticated user to change their own password upon verifying current password.
 func (s *Service) ChangeOwnPassword(ctx context.Context, currentPass, newPass string) error {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return authz.ErrUnauthorized
+	p, err := authz.Principal(ctx)
+	if err != nil {
+		return err
 	}
 
 	return s.uow.Run(ctx, func(ctx context.Context) error {
@@ -338,9 +329,9 @@ func (s *Service) ChangeOwnPassword(ctx context.Context, currentPass, newPass st
 
 // GetProfile returns the profile of the current authenticated user along with their led team IDs.
 func (s *Service) GetProfile(ctx context.Context) (*Profile, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
+	p, err := authz.Principal(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	u, err := s.repo.GetByID(ctx, p.UserID)
@@ -356,7 +347,8 @@ func (s *Service) GetProfile(ctx context.Context) (*Profile, error) {
 
 // ListUsers returns all users in the workspace. Requires administrator role.
 func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
-	if _, err := requireAdmin(ctx); err != nil {
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckViewUsers(p); err != nil {
 		return nil, err
 	}
 
@@ -365,9 +357,9 @@ func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
 
 // CreatePersonalToken creates a new personal API token for the current user and returns the token and raw secret.
 func (s *Service) CreatePersonalToken(ctx context.Context, name string) (*APIToken, string, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, "", authz.ErrUnauthorized
+	p, err := authz.Principal(ctx)
+	if err != nil {
+		return nil, "", err
 	}
 
 	name = strings.TrimSpace(name)
@@ -423,9 +415,9 @@ func (s *Service) CreatePersonalToken(ctx context.Context, name string) (*APITok
 
 // RevokePersonalToken revokes a personal API token belonging to the current user.
 func (s *Service) RevokePersonalToken(ctx context.Context, id uint) error {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return authz.ErrUnauthorized
+	p, err := authz.Principal(ctx)
+	if err != nil {
+		return err
 	}
 
 	if err := s.repo.RevokeAPIToken(ctx, id, p.UserID); err != nil {
@@ -441,9 +433,9 @@ func (s *Service) RevokePersonalToken(ctx context.Context, id uint) error {
 
 // ListPersonalTokens returns all personal API tokens for the current user.
 func (s *Service) ListPersonalTokens(ctx context.Context) ([]APIToken, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
+	p, err := authz.Principal(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	return s.repo.ListAPITokens(ctx, p.UserID)

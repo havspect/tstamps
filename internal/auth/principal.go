@@ -83,6 +83,24 @@ func (p *Principal) IsAdmin() bool {
 	return p.HasRole(RoleAdmin)
 }
 
+// PrimaryRole returns the highest-privilege role the principal holds:
+// admin, then lead, then the first recorded role.
+func (p *Principal) PrimaryRole() string {
+	if p == nil {
+		return ""
+	}
+	if p.IsAdmin() {
+		return RoleAdmin
+	}
+	if p.HasRole(RoleLead) {
+		return RoleLead
+	}
+	if len(p.Roles) > 0 {
+		return p.Roles[0]
+	}
+	return ""
+}
+
 type principalContextKey struct{}
 
 // WithPrincipal returns a copy of parent context carrying principal p.

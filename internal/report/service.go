@@ -39,56 +39,35 @@ type ReportEntrySource interface {
 
 // Service generates aggregated reports and CSV exports.
 type Service struct {
-	source     ReportEntrySource
-	authorizer authz.Authorizer
-	clock      clock.Clock
+	source ReportEntrySource
+	clock  clock.Clock
 }
 
 // NewService creates a new report domain Service.
-func NewService(source ReportEntrySource, authorizer authz.Authorizer, clk clock.Clock) *Service {
+func NewService(source ReportEntrySource, clk clock.Clock) *Service {
 	return &Service{
-		source:     source,
-		authorizer: authorizer,
-		clock:      clk,
+		source: source,
+		clock:  clk,
 	}
-}
-
-func (s *Service) checkAuth(ctx context.Context, filter Filter) error {
-	if s.authorizer == nil {
-		return nil
-	}
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return authz.ErrUnauthorized
-	}
-	var res any
-	if filter.TeamID != 0 {
-		res = authz.TeamResource{TeamID: filter.TeamID}
-	} else if filter.ProjectID != 0 {
-		res = authz.ProjectResource{TeamID: filter.TeamID}
-	}
-	return s.authorizer.Check(ctx, p, authz.ActionViewReport, res)
 }
 
 // scope narrows the filter to the rows the caller may read. Admins read the
 // whole workspace, a lead the projects of the teams they lead plus their own
 // entries, everyone else only their own entries.
 func (s *Service) scope(ctx context.Context, filter Filter) (Filter, error) {
-	if s.authorizer == nil {
-		return filter, nil
-	}
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return filter, authz.ErrUnauthorized
+	p, _ := auth.PrincipalFrom(ctx)
+	rs, err := authz.ReadScope(p)
+	if err != nil {
+		return filter, err
 	}
 	switch {
-	case p.IsAdmin():
-	case p.HasRole("lead"):
-		filter.TeamIDs = p.LedTeamIDs
-		filter.SelfUserID = p.UserID
+	case rs.All:
+	case len(rs.TeamIDs) > 0:
+		filter.TeamIDs = rs.TeamIDs
+		filter.SelfUserID = rs.SelfUserID
 	default:
 		// A member's own hours alone: the other filters may not widen that.
-		filter.UserID = p.UserID
+		filter.UserID = rs.SelfUserID
 		filter.TeamID = 0
 		filter.ProjectID = 0
 	}
@@ -99,9 +78,6 @@ func (s *Service) scope(ctx context.Context, filter Filter) (Filter, error) {
 func (s *Service) GenerateReport(ctx context.Context, filter Filter) (*Report, error) {
 	filter, err := s.scope(ctx, filter)
 	if err != nil {
-		return nil, err
-	}
-	if err := s.checkAuth(ctx, filter); err != nil {
 		return nil, err
 	}
 
@@ -133,9 +109,6 @@ func (s *Service) GenerateReport(ctx context.Context, filter Filter) (*Report, e
 func (s *Service) ExportCSV(ctx context.Context, filter Filter, w io.Writer) error {
 	filter, err := s.scope(ctx, filter)
 	if err != nil {
-		return err
-	}
-	if err := s.checkAuth(ctx, filter); err != nil {
 		return err
 	}
 
