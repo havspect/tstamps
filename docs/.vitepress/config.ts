@@ -69,7 +69,7 @@ export default defineConfig({
     },
     footer: {
       message: 'AGPL-3.0-only. Built with Go and Svelte.',
-      copyright: 'One binary, one SQLite database.',
+      copyright: 'One server binary, one SQLite database, plus the CLI.',
     },
     socialLinks: [{ icon: 'github', link: 'https://github.com/havspect/tstamps' }],
   },
