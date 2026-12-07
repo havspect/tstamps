@@ -12,7 +12,9 @@ Working days between the edges are full days: each removes `weekly_hours / 5`. S
 
 That week's capacity is the person's weekly hours minus the vacation hours, rounded to the nearest hour and never below zero. Five full working days remove the whole week. A 37-hour week's full day is 7.4 hours.
 
-A new range may not overlap an existing one for the same person: the API answers `409 vacation-overlap`. Delete the old range and add it again with the right dates or hours.
+The **Hours off** column in the list shows the total for the whole range; hover a multi-day row to read the hours on its first and last day.
+
+A new range may not overlap an existing one for the same person: the API answers `409 vacation-overlap`. Use the **Delete** button in the row's Actions column, behind a confirmation, and add the range again with the right dates or hours.
 
 ## On the plan board
 

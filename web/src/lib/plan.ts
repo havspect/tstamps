@@ -75,7 +75,7 @@ export function bulkPreview(verb: string, sum: PlanSummary | undefined): BulkPre
 }
 
 // assignableProjects is the plan editor's picker: a cell may only name a project
-// of the planned person's teams (ADR-0023), and an archived project can never
+// of the planned person's teams (ADR-0026), and an archived project can never
 // take new plan hours, so the server refuses every cell written against it.
 export function assignableProjects(projects: Project[], person: Person | undefined): Project[] {
   const teams = person?.team_ids ?? []

@@ -41,8 +41,8 @@ The manual lives in [docs/guide](docs/guide) and ships inside the server at
   ([ADR-0019](docs/adr/0019-workspaces-share-one-sqlite-file.md)).
 
 Not for you if you need approvals, public holidays, invoicing or rates; a managed
-service, SSO or an audit log; per-user erasure; several companies inside one
-workspace; or realtime co-editing. The full scope is [docs/SPEC.md](docs/SPEC.md).
+service or SSO; per-user erasure; several companies inside one workspace; or
+realtime co-editing. The full scope is [docs/SPEC.md](docs/SPEC.md).
 
 ## Install the CLI
 
@@ -110,9 +110,13 @@ The full shape is in [Workspaces](docs/guide/workspaces.md).
 | [Overview](docs/guide/index.md) | The pieces, the roles and a quick start |
 | [Install the CLI](docs/guide/install-cli.md) | Linux, macOS, Windows, checksums, config paths |
 | [Timeline](docs/guide/timeline.md) | Dragging, keyboard, running entries, overlaps |
+| [My hours](docs/guide/my-hours.md) | Your own hours as day, week or month bars, and the CSV |
+| [Vacations](docs/guide/vacations.md) | Time off, partial days, and the capacity they lower |
 | [Reports](docs/guide/reports.md) | Reading the table and the CSV |
+| [Plan](docs/guide/plan.md) | Hours per person, project and week against capacity |
 | [CLI reference](docs/guide/cli.md) | Every command on every platform |
 | [MCP](docs/guide/mcp.md) | Agent setup, tools and permissions |
+| [Agent skill](docs/guide/agents/index.md) | What the skill does, the routes and the clients |
 | [Admin console](docs/guide/admin.md) | Users, teams, projects, restore |
 | [Server on Linux](docs/guide/server.md) | Build, systemd, Caddy, settings |
 | [Workspaces](docs/guide/workspaces.md) | Creation, email signup, slugs, isolation, backup |
@@ -132,7 +136,7 @@ just check       # go vet, go test, svelte-check, vitest, docs build
 just workspace-create example.com you@example.com "Your Name"
 just dev         # API, Vite and the manual, all hot reloading
 just dev-demo    # same, plus the seeded demo workspace in ./demo.db
-just e2e         # build the server, then the one- and two-workspace Playwright walks
+just e2e         # build the server, then the Playwright walks for one workspace, two, and the demo
 ```
 
 `just workspace-create` creates a local workspace in `./tstamps.db` and prints

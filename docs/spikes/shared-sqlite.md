@@ -6,7 +6,10 @@ choice in [ADR-0011](../adr/0011-host-workspaces-as-separate-sqlite-files.md) an
 folds the host database that [ADR-0016](../adr/0016-server-level-operator.md) and
 [ADR-0015](../adr/0015-flat-subscription-read-only-suspension.md) planned into
 the same file. Nothing was deployed under the per-file layout, so there is no
-migration.
+migration. The code described here moved to `internal/repository/gorm` under
+[ADR-0021](../adr/0021-exclusive-gorm-persistence-in-hexagonal-architecture.md):
+`store.Store`, `store.Registry` and `workspace.Host`, the tests and the figures
+below no longer exist, and the body records the state of 2026-10-25.
 
 ## Question
 

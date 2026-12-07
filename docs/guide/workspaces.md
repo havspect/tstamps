@@ -6,7 +6,7 @@ One `tstamps-server` process serves one SQLite database, and that database holds
 | --- | --- |
 | Storage | one SQLite database, `--db` (`./tstamps.db` by default, `TSTAMPS_DB`) |
 | Workspace | a row in `workspaces`; every tenant row carries `workspace_id` |
-| URLs | `/w/{slug}/timeline`, `/w/{slug}/reports`, `/w/{slug}/admin` |
+| URLs | `/w/{slug}/timeline`, `/w/{slug}/reports`, `/w/{slug}/plan`, `/w/{slug}/admin/users` |
 | Operator CLI | `tstamps-server workspace create <slug> --email x --name y` (always available) |
 | Self-service signup | `/signup` with email verification (off unless `--email-api-key`, `--email-from` and `--public-url` are set) |
 
@@ -61,7 +61,7 @@ tstamps-server serve --addr :8080 --db /var/lib/tstamps/tstamps.db \
 - `--public-url` (`TSTAMPS_PUBLIC_URL`) is the origin in the emailed link. It must match the address people use, including the scheme; a wrong value sends them to the wrong host.
 - `--email-api-url` (`TSTAMPS_EMAIL_API_URL`) defaults to `https://api.resend.com/emails`. Change it only for a Resend-compatible relay or a test double.
 
-All three of key, from and public URL are required together; the server refuses a partial configuration. With none set, the homepage still shows **Create a workspace**, but submitting `/signup` (or opening `/signup/verify`) answers `503` that signup is not enabled and creates nothing. That is also the off switch: remove the key and restart.
+All three of key, from and public URL are required together; the server refuses a partial configuration. With none set, the homepage still shows **Create a workspace**, but submitting `/signup` answers `503` that signup is not enabled and creates nothing. A `/signup/verify` link answers `404 invalid-token` instead. That is also the off switch: remove the key and restart.
 
 The flow is two pages:
 
@@ -94,7 +94,11 @@ Open `/` for the homepage, then sign in to reach `/w/{slug}/login`. Every page a
 | --- | --- |
 | Timeline | `/w/{slug}/timeline` |
 | Reports | `/w/{slug}/reports` |
-| Admin console | `/w/{slug}/admin` |
+| Plan | `/w/{slug}/plan` |
+| Users | `/w/{slug}/admin/users` |
+| Teams | `/w/{slug}/admin/teams` |
+| Projects | `/w/{slug}/admin/projects` |
+| Deleted entries | `/w/{slug}/admin/entries` |
 | API | `/w/{slug}/api/v1/...` |
 | API reference | `/w/{slug}/api/v1/docs` |
 | Workspace health | `/w/{slug}/healthz` |
@@ -110,7 +114,7 @@ Every workspace's rows live in one SQLite database, scoped by `workspace_id`. Th
 - Admins are workspace-local. There is no server-wide admin role and no cross-workspace report.
 - An ID from one workspace is `404` in another, on reads and on writes.
 
-One process serves all workspaces, so SQLite's single-writer rule applies to the whole server: a busy workspace can make another wait up to the 10-second busy timeout. That is the capacity trade of one database, and the reason to keep the server on one VM.
+One process serves all workspaces, so SQLite's single-writer rule applies to the whole server: a busy workspace can make another wait up to the 5-second busy timeout. That is the capacity trade of one database, and the reason to keep the server on one VM.
 
 ## Point the CLI and MCP at a workspace
 

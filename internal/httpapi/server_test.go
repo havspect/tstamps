@@ -413,7 +413,7 @@ func TestFullDomainOperations(t *testing.T) {
 	_ = json.NewDecoder(rec.Body).Decode(&teamResp)
 
 	// A cell may only name a project of the planned person's teams, so the admin
-	// joins the team she plans herself onto (ADR-0023).
+	// joins the team she plans herself onto (ADR-0026).
 	if err := deps.DB.WithContext(ctxWs).Create(&gormrepo.TeamMembership{
 		WorkspaceID: ws.ID, TeamID: teamResp.ID, UserID: admin.ID, Role: "member", CreatedAt: time.Now(),
 	}).Error; err != nil {

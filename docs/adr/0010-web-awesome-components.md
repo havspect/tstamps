@@ -1,6 +1,6 @@
 # Web Awesome supplies the UI controls
 
-The SPA uses Web Awesome (`@awesome.me/webawesome`) for buttons, inputs, selects, textareas, checkboxes and the add-project dialog. Components are imported individually from `dist/components/*` and the default theme from `dist/styles/themes/default.css`; the app accent is mapped onto Web Awesome's brand scale in `app.css`. The four `src/lib/ui` wrappers keep their props API, so pages do not care that a custom element is underneath.
+The SPA uses Web Awesome (`@awesome.me/webawesome`) for buttons, inputs, selects, textareas, checkboxes and the add-project dialog. Components are imported individually from `dist/components/*` and the default theme from `dist/styles/webawesome.css`; the app accent is mapped onto Web Awesome's brand scale in `app.css`. The four `src/lib/ui` wrappers keep their props API, so pages do not care that a custom element is underneath.
 
 Why: these controls were hand-rolled CSS around native elements, and every new control meant more of our own focus, disabled and validation handling. Web Awesome is framework-agnostic web components, form-associated (native form submission and constraint validation keep working), themeable through CSS custom properties, and MIT licensed. It adds no second app framework in our code — we still write Svelte — but Web Awesome is built on Lit, so `lit` and `@lit/*` are in the bundle and the lockfile.
 

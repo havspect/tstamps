@@ -19,7 +19,7 @@ import (
 var ErrInvalidWeeks = errors.New("weeks must be between 1 and 52")
 
 // ErrProjectNotInPersonTeams is returned when a cell names a project whose team
-// the planned person does not belong to (ADR-0023).
+// the planned person does not belong to (ADR-0026).
 var ErrProjectNotInPersonTeams = errors.New("the project is not in this person's teams")
 
 // Service enforces the planning rules over the repository.
@@ -225,7 +225,7 @@ func (s *Service) List(ctx context.Context, filter Filter) (*Board, error) {
 
 // Set writes one cell. Zero hours deletes it, and deleting a missing cell is a
 // no-op so an agent can retry safely. The project must be one of the person's
-// teams (ADR-0023).
+// teams (ADR-0026).
 func (s *Service) Set(ctx context.Context, userID, projectID uint, weekStart time.Time, hours int) (*Plan, error) {
 	p, err := authz.Principal(ctx)
 	if err != nil {
@@ -255,7 +255,7 @@ func (s *Service) Set(ctx context.Context, userID, projectID uint, weekStart tim
 		return nil, err
 	}
 	// The project must be one of the person's teams, or their lead cannot read
-	// the cell. Zero hours still clears a cell written before this rule (ADR-0023).
+	// the cell. Zero hours still clears a cell written before this rule (ADR-0026).
 	if hours != 0 && !hasTeam(*person, project.TeamID) {
 		return nil, ErrProjectNotInPersonTeams
 	}

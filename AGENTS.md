@@ -1,6 +1,6 @@
 # Tstamps
 
-Team time tracking in Go: one binary, SQLite, embedded Svelte timeline, REST API, CLI, MCP.
+Team time tracking in Go: one server binary with SQLite, the embedded Svelte timeline, the REST API and MCP, plus a CLI.
 
 - What it does and what it does not: [docs/SPEC.md](docs/SPEC.md)
 - Vocabulary: [GLOSSARY.md](GLOSSARY.md)

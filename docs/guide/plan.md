@@ -5,7 +5,7 @@ Open `/w/{slug}/plan` after signing in. It is the forward-looking twin of Report
 ![The plan board: one row per person, one column per ISO week, stacked project bars against capacity](/screenshots/plan.webp)
 
 - A **lead** sees their own teams' people and reads and writes plans on their teams' projects. Load a person carries on another team's project appears as grey "other" hours, so the row does not lie, without naming the project.
-- A cell may only name a project of the planned person's teams, so nobody is planned onto work their lead cannot see. An admin included: adding the person to the team comes first (ADR-0023).
+- A cell may only name a project of the planned person's teams, so nobody is planned onto work their lead cannot see. An admin included: adding the person to the team comes first (ADR-0026).
 - An **admin** sees and plans everything.
 - A **member** sees their own row read-only.
 
@@ -25,7 +25,7 @@ Click a person's week, or a member's week under a project, to open the editor. F
 
 In the person view, **Available this week** above the project hours sets that week's availability, `0–168`, without touching any project hours. Setting it back to the person's default clears the override, so a later capacity change on **Admin → Users** still applies; `0` means genuinely unavailable. The project view edits only project hours.
 
-**Repeat 4 weeks** copies that person's week (or that person's hours on the clicked project) into the following four, and **Seed from last month** fills the whole month from the previous month's logged hours: each person's hours per project are split evenly across the month's weeks and rounded to whole hours.
+**Copy to next 4 weeks** (confirm **Copy 4 weeks**) copies that person's week (or that person's hours on the clicked project) into the following four, and **Seed from last month**, shown in the person view of a month, fills the whole month from the previous month's logged hours: each person's hours per project are split evenly across the month's weeks and rounded to whole hours.
 
 Bulk actions fill empty cells only and tell you how many they skipped. Nothing is overwritten, so running a seed twice is harmless.
 
@@ -34,7 +34,7 @@ Bulk actions fill empty cells only and tell you how many they skipped. Nothing i
 - A week that has ended, measured in the planned person's timezone, is frozen and refuses writes. Current and future weeks accept them.
 - Archived projects keep their existing plan hours, labelled as archived, but cannot take new ones.
 - A deactivated person keeps their row only while they still have plan hours in the range.
-- Capacity is a number per person on **Admin → Users**, defaulting to 40 hours. A [vacation](./vacations.md) lowers it by the working time it covers, so the unallocated row already excludes it.
+- Capacity is the **Hours/week** value per person on **Admin → Users**, defaulting to 40 hours. A [vacation](./vacations.md) lowers it by the working time it covers, so the unallocated row already excludes it.
 - A person's availability defaults to their capacity; only weeks that differ are stored, so changing capacity carries through every week without an override. An override applies before any vacation hours are taken off.
 - Every cell a lead or admin writes is an audit event, one per cell, including the cells a seed or repeat fills; an availability override is audited the same way.
 
@@ -56,4 +56,4 @@ tstamps plan seed --from 2026-10 --into 2026-11 --dry-run
 tstamps plan repeat --week 2026-W46 --weeks 4 --dry-run
 ```
 
-`--dry-run` on a bulk prints exactly what it would fill and writes nothing. `--json` on any of them prints the machine-readable shape. The capacity total in `tstamps plan` uses the same vacation-adjusted weeks as the board. Vacations are added in the web UI; the CLI and MCP tools do not expose them yet. Agents reach the same operations through the `get_plan`, `set_plan`, `seed_plan` and `repeat_plan` MCP tools. See the [CLI reference](./cli.md).
+`--dry-run` on a bulk prints exactly what it would fill and writes nothing. `--json` on any of them prints the machine-readable shape. The capacity total in `tstamps plan` uses the same vacation-adjusted weeks as the board. Vacations are added in the web UI; the CLI and MCP tools do not expose them yet. Agents reach the same operations through the `get_plan`, `set_plan`, `seed_plan` and `repeat_plan` MCP tools. The weekly availability override is web-only today: no MCP tool or CLI command sets it. See the [CLI reference](./cli.md).

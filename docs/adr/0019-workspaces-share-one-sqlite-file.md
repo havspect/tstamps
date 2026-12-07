@@ -21,12 +21,13 @@ to type a workspace name. With two or more, `/login` shows the prompt and each
 workspace stays under its own prefix. Pending self-service signups are rows in
 the same database, keyed by token hash, not files in a directory.
 
-`store.Store` stays the public unit: one store is bound to one workspace and
-every query and insert carries its `workspace_id`. `store.Registry` owns the
-shared connection pool and the workspace list, and `workspace.Host` looks a slug
-up there and caches one handler per slug. All SQL already lives behind
-`internal/store`, so handlers, reports, the entry service, the CLI, MCP and the
-SPA are unchanged.
+Each domain owns its repository interface (`entry.Repository`,
+`project.Repository` and so on), implemented in `internal/repository/gorm`. One
+pool serves the file named by `--db`. The workspace travels in the request
+context, GORM tenancy callbacks add the `workspace_id` predicate to every tenant
+query and insert, and the root handler resolves the slug once per request before
+the API sees it. Handlers, reports, the entry service, the CLI, MCP and the SPA
+are unchanged. ADR-0021 moved this code out of `internal/store`.
 
 Why one file:
 
@@ -50,14 +51,14 @@ The cost, recorded plainly: every query must carry the workspace predicate, and
 a forgotten one is a cross-company leak. That was ADR-0011's central objection
 and it remains true. The containment is the `Store` boundary: no handler,
 report or CLI code gets a `*gorm.DB`, every tenant model has `WorkspaceID`, and
-an API-level test seeds two workspaces and asserts that each one's IDs are
-invisible to the other. A new query method that forgets the scope is a review
-failure, not a routine mistake.
+a repository-level test (`TestTenancyIsolation`) seeds two workspaces and
+asserts that each one's IDs are invisible to the other. A new query method that
+forgets the scope is a review failure, not a routine mistake.
 
 Other consequences:
 
 - SQLite now has one writer for the whole server. A busy workspace can block
-  another for up to the 10s busy timeout. Per-file storage had per-workspace
+  another for up to the 5s busy timeout. Per-file storage had per-workspace
   writers; this is the capacity trade the paid service accepts. Transactions
   begin with `_txlock=immediate` so a read-then-write waits instead of failing
   with `SQLITE_BUSY_SNAPSHOT`.
@@ -70,7 +71,7 @@ Other consequences:
   query and index; not worth it.
 - The pre-shared schema cannot be upgraded in place because `workspace_id` has
   no column default. Nothing is deployed, so local databases are recreated.
-  `SchemaVersion` is 7.
+  `SchemaVersion` is 8.
 
 Considered and rejected: keeping per-file workspaces and adding `server.db`
 (two sources of truth, non-atomic backup, fan-out reads); one SQLite file plus

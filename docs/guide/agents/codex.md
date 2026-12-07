@@ -42,7 +42,7 @@ codex mcp add tstamps \
 ```
 
 Pass `--bearer-token-env-var` in the same command. Without it Codex starts an
-OAuth sign-in, which is not available yet. The command writes this entry to
+OAuth sign-in in the browser. The command writes this entry to
 `~/.codex/config.toml`:
 
 ```toml

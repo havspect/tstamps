@@ -39,9 +39,9 @@ Templates live in [`deploy/legal/`](https://github.com/havspect/tstamps/tree/mai
 - `imprint.html.example`
 - `privacy.html.example`
 
-A filled pair belongs to the operator and is gitignored, not committed.
+A filled pair belongs to the operator, not the repository. Only the `.example` templates are committed, and only the demo pair under `deploy/legal/demo/` is gitignored.
 
-Copy the templates, fill every `[PLACEHOLDER]`, delete sections that do not apply, and check the result against what your instance actually does.
+Copy the templates, replace every bracketed prompt with your own text, delete sections that do not apply, and check the result against what your instance actually does.
 
 ## What the privacy notice must match
 

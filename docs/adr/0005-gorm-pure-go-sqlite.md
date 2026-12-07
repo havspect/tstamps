@@ -1,6 +1,6 @@
 # GORM AutoMigrate owns the schema, on a pure-Go SQLite driver
 
-Persistence is GORM over `glebarez/sqlite` (modernc, no cgo), so the binary still cross-compiles and ships without a C toolchain. The GORM models are the schema: `AutoMigrate` runs them at boot, and there are no hand-written migration files. One raw statement follows it in the same boot path to create the partial unique index that enforces a single running entry, because struct tags cannot express `WHERE end_at IS NULL`.
+Persistence is GORM over `glebarez/sqlite` (modernc, no cgo), so the binary still cross-compiles and ships without a C toolchain. The GORM models are the schema: `AutoMigrate` runs them at boot, then the embedded `internal/repository/gorm/migrations/*.sql` files run in the same boot path, in filename order. The SQL there is what struct tags cannot express: two triggers keep `audit_log` append-only, and a partial unique index enforces a single running entry with `WHERE end_at IS NULL AND deleted_at IS NULL`.
 
 Why: AutoMigrate keeps the schema in one place and removes a file that every contributor forgets to write. The default cgo SQLite driver would have quietly traded the single-binary install for it.
 

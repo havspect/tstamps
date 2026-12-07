@@ -13,7 +13,7 @@ Persistence is encapsulated strictly behind domain repository interfaces (`entry
 ## Why
 
 - **Hexagonal Boundary Protection**: Domain feature packages define their own pure domain models and minimal repository interfaces. Domain services have zero dependencies on `gorm.io/gorm`, making domain logic testable without database mocks.
-- **Capitalizing on Existing Storage Foundations**: GORM's schema engine and query builder already power the 16 tables, multi-workspace scoping callbacks (`internal/repository/gorm/tenancy.go`), and the complex transactional storage state machines for Ory Fosite OAuth 2.1 (`oauth_store.go`).
+- **Capitalizing on Existing Storage Foundations**: GORM's schema engine and query builder already power the 19 tables, multi-workspace scoping callbacks (`internal/repository/gorm/tenancy.go`), and the complex transactional storage state machines for Ory Fosite OAuth 2.1 (`oauth_store.go`).
 - **Eliminating SQL Injection & Scoping Bypasses**: Banning runtime raw SQL strings prevents subtle query syntax discrepancies, SQL injection hazards, and bypasses of GORM's automatic workspace isolation callbacks.
 - **Reliable Audit Immutability**: Permitting SQL in migrations allows tamper-evident database triggers (`BEFORE UPDATE` and `BEFORE DELETE` on `audit_log` with `RAISE(ABORT)`) and SQLite partial indexes (such as `idx_entries_one_running`) that cannot be fully expressed in ORM struct tags alone.
 - **Context-Bound Unit of Work**: Transactions are coordinated across multiple repository mutations via a `UnitOfWork` runner (`tx.Run`) that manages GORM transactions and propagates the transaction context transparently without leaking ORM handles to services.
