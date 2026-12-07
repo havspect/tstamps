@@ -118,6 +118,20 @@ Read tools are annotated read-only. Each tool description states the permission 
 
 Scopes mirror the API: a member reads their own entries, a lead also reads entries on their teams' projects, an admin reads everything.
 
+## Skills
+
+The skill that teaches an agent the rules these tools follow ships inside the server, not in a separate install. Every Tstamps MCP server publishes one skill, `tstamps`, as an MCP skill of the [Skills extension](https://modelcontextprotocol.io/extensions/skills/overview) (`io.modelcontextprotocol/skills`):
+
+| File | URI |
+| --- | --- |
+| The skill | `skill://tstamps/SKILL.md` |
+| Calendar walkthrough | `skill://tstamps/references/from-calendar.md` |
+| Agent-history walkthrough | `skill://tstamps/references/from-agent-history.md` |
+
+The server declares the extension, answers `skills/list` and `skills/get` with the skill's frontmatter and a SHA-256 digest for each file, and serves the files with the standard `resources/read`. A client that does not implement the extension loses the listing, not the text: the three `skill://` resources are still there to read.
+
+The server's `instructions` name `skill://tstamps/SKILL.md`, so an agent finds the skill without discovery. The text is the same for every caller, whatever their role; the token still decides what a caller may do. The skill lives at `internal/skills/tstamps/` in this repository and is compiled into both binaries, so a change to it ships with the tools it describes ([ADR-0026](https://github.com/havspect/tstamps/blob/main/docs/adr/0026-the-skill-ships-in-the-mcp-server.md)).
+
 ## Timezones
 
 Tools that create an entry take an IANA `timezone`, defaulting to your profile zone, or `UTC` when the profile names none. That zone decides the entry's local day and week. `add_entry` and `start_timer` store the zone as given; `update_entry` loads it and refuses one it cannot, so pass a name such as `Europe/Berlin`, not an offset such as `+02:00`.

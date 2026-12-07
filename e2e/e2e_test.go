@@ -111,8 +111,11 @@ func TestEndToEnd(t *testing.T) {
 	defer cancel()
 	cmd := exec.Command(cliBin, "mcp")
 	cmd.Env = env
-	cs, err := sdk.NewClient(&sdk.Implementation{Name: "e2e", Version: "1"}, nil).
-		Connect(ctx, &sdk.CommandTransport{Command: cmd}, nil)
+	client := sdk.NewClient(&sdk.Implementation{Name: "e2e", Version: "1"}, nil)
+	if err := sdk.AddSendingCustomMethod[*sdk.ParamsBase, *listSkillsResult](client, "skills/list"); err != nil {
+		t.Fatalf("mcp skills/list: %v", err)
+	}
+	cs, err := client.Connect(ctx, &sdk.CommandTransport{Command: cmd}, nil)
 	if err != nil {
 		t.Fatalf("mcp connect: %v", err)
 	}
@@ -169,6 +172,33 @@ func TestEndToEnd(t *testing.T) {
 	if len(board.Cells) != 1 || board.Cells[0].Hours != 8 || board.Cells[0].UserID != member.ID {
 		t.Fatalf("mcp get_plan = %+v, want the 8 planned hours", board.Cells)
 	}
+
+	// The skill ships in the binary and is served over MCP: the client lists
+	// it, and reads it by URI like any other resource.
+	listed, err := sdk.CallCustomMethod[*sdk.ParamsBase, *listSkillsResult](ctx, cs, "skills/list", &sdk.ParamsBase{})
+	if err != nil {
+		t.Fatalf("mcp skills/list: %v", err)
+	}
+	if len(listed.Skills) != 1 || listed.Skills[0].URI != "skill://tstamps/SKILL.md" {
+		t.Fatalf("mcp skills/list = %+v, want the tstamps skill", listed.Skills)
+	}
+	skill, err := cs.ReadResource(ctx, &sdk.ReadResourceParams{URI: "skill://tstamps/SKILL.md"})
+	if err != nil {
+		t.Fatalf("mcp resources/read of the skill: %v", err)
+	}
+	if len(skill.Contents) != 1 || !strings.Contains(skill.Contents[0].Text, "## Write policy") {
+		t.Fatalf("mcp skill = %+v, want the write policy", skill.Contents)
+	}
+}
+
+// listSkillsResult mirrors the skills/list result the MCP Skills extension
+// defines.
+type listSkillsResult struct {
+	sdk.ResultBase
+	Skills []struct {
+		URI         string         `json:"uri"`
+		Frontmatter map[string]any `json:"frontmatter"`
+	} `json:"skills"`
 }
 
 // mcpTool calls one tool over the MCP session and decodes its structured

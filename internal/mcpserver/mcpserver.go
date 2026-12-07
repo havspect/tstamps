@@ -15,6 +15,7 @@ import (
 	"github.com/havspect/tstamps/internal/apitypes"
 	"github.com/havspect/tstamps/internal/entry"
 	"github.com/havspect/tstamps/internal/plan"
+	"github.com/havspect/tstamps/internal/skills"
 	"github.com/havspect/tstamps/internal/version"
 )
 
@@ -44,17 +45,27 @@ type API interface {
 	DeleteEntry(id uint) error
 }
 
-// NewServer returns an MCP server with all tools registered on api.
+// NewServer returns an MCP server with all tools registered on api, and the
+// agent skills this binary ships published over the Resources primitive.
 func NewServer(api API) *sdk.Server {
+	catalog := skills.Embedded()
 	s := sdk.NewServer(&sdk.Implementation{
 		Name:    "tstamps",
 		Title:   "Tstamps",
 		Version: version.Version,
-	}, nil)
+	}, &sdk.ServerOptions{
+		Instructions: skillsInstructions(catalog),
+		Capabilities: skillsCapabilities(),
+	})
 	if api == nil {
 		api = noBackend{}
 	}
 	register(s, api)
+	if err := registerSkills(s, catalog); err != nil {
+		// The two method names are fixed and not standard, so only a mistake
+		// in this package can fail registration. The test pins that.
+		panic(err)
+	}
 	return s
 }
 
