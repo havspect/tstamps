@@ -94,11 +94,18 @@ func (m *mockRepo) ReplaceMemberships(ctx context.Context, teamID uint, members 
 
 type mockArchiver struct {
 	archivedTeams []uint
+	projects      []team.ArchivedProject
 }
 
-func (a *mockArchiver) ArchiveProjectsByTeam(ctx context.Context, teamID uint, at time.Time) error {
+func (a *mockArchiver) ArchiveProjectsByTeam(ctx context.Context, teamID uint, at time.Time) ([]team.ArchivedProject, error) {
 	a.archivedTeams = append(a.archivedTeams, teamID)
-	return nil
+	var out []team.ArchivedProject
+	for _, p := range a.projects {
+		if p.TeamID == teamID {
+			out = append(out, p)
+		}
+	}
+	return out, nil
 }
 
 type mockUoW struct{}
@@ -107,12 +114,26 @@ func (mockUoW) Run(ctx context.Context, fn func(ctx context.Context) error) erro
 	return fn(ctx)
 }
 
+type recordedAuditEvent struct {
+	action     string
+	targetType string
+	targetID   uint
+	changes    any
+}
+
 type mockAuditor struct {
-	events []string
+	events   []string
+	recorded []recordedAuditEvent
 }
 
 func (a *mockAuditor) Record(ctx context.Context, action, targetType string, targetID uint, changes any) error {
 	a.events = append(a.events, action)
+	a.recorded = append(a.recorded, recordedAuditEvent{
+		action:     action,
+		targetType: targetType,
+		targetID:   targetID,
+		changes:    changes,
+	})
 	return nil
 }
 
@@ -217,8 +238,14 @@ func TestArchiveTeam(t *testing.T) {
 	svc := team.New(repo, mockUoW{}, archiver, auditor, mockClock{now: now})
 
 	created, _ := svc.CreateTeam(adminCtx(), "Operations")
+	archiver.projects = []team.ArchivedProject{
+		{ID: 101, WorkspaceID: 1, TeamID: created.ID, Name: "Alpha", Color: "#111111", CreatedAt: now, UpdatedAt: now},
+		{ID: 102, WorkspaceID: 1, TeamID: created.ID, Name: "Beta", Color: "#222222", CreatedAt: now, UpdatedAt: now},
+		{ID: 201, WorkspaceID: 1, TeamID: 999, Name: "Other", Color: "#333333", CreatedAt: now, UpdatedAt: now},
+	}
 
-	t.Run("success cascades project archiving", func(t *testing.T) {
+	t.Run("success cascades project archiving and records cascade events", func(t *testing.T) {
+		beforeLen := len(auditor.recorded)
 		err := svc.ArchiveTeam(adminCtx(), created.ID)
 		if err != nil {
 			t.Fatalf("ArchiveTeam failed: %v", err)
@@ -226,8 +253,30 @@ func TestArchiveTeam(t *testing.T) {
 		if len(archiver.archivedTeams) != 1 || archiver.archivedTeams[0] != created.ID {
 			t.Errorf("expected cascade archive for team %d, got %v", created.ID, archiver.archivedTeams)
 		}
-		if auditor.events[len(auditor.events)-1] != "team.archive" {
-			t.Errorf("expected team.archive audit, got %v", auditor.events)
+		got := auditor.recorded[beforeLen:]
+		if len(got) != 3 {
+			t.Fatalf("expected 3 audit events (team.archive + 2 project.archive), got %+v", got)
+		}
+		if got[0].action != "team.archive" || got[0].targetType != "team" || got[0].targetID != created.ID {
+			t.Errorf("unexpected first audit event: %+v", got[0])
+		}
+		for i, wantID := range []uint{101, 102} {
+			ev := got[i+1]
+			if ev.action != "project.archive" || ev.targetType != "project" || ev.targetID != wantID {
+				t.Errorf("unexpected cascade event %d: %+v", i, ev)
+			}
+			changes, ok := ev.changes.(map[string]any)
+			if !ok {
+				t.Fatalf("expected map changes, got %T", ev.changes)
+			}
+			beforeMap := changes["before"].(map[string]any)
+			afterMap := changes["after"].(map[string]any)
+			if beforeMap["archived_at"].(*time.Time) != nil {
+				t.Errorf("expected before archived_at=nil, got %v", beforeMap["archived_at"])
+			}
+			if afterMap["archived_at"].(*time.Time) == nil {
+				t.Errorf("expected non-nil after archived_at")
+			}
 		}
 	})
 

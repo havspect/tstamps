@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/havspect/tstamps/internal/entry"
+	"github.com/havspect/tstamps/internal/user"
 )
 
 // EntryRepository implements entry.Repository and entry.ProjectChecker using GORM.
@@ -22,6 +23,7 @@ func NewEntryRepository(db *gorm.DB) *EntryRepository {
 
 var _ entry.Repository = (*EntryRepository)(nil)
 var _ entry.ProjectChecker = (*EntryRepository)(nil)
+var _ user.TimerStopper = (*EntryRepository)(nil)
 
 func toEntryDomain(m *Entry) *entry.Entry {
 	if m == nil {
@@ -215,19 +217,39 @@ func (r *EntryRepository) IsProjectLoggable(ctx context.Context, projectID uint)
 	return true, nil
 }
 
-// StopRunningTimer stops a running timer for the specified user (satisfies user.TimerStopper).
-// A user with no running timer is not an error: deactivation only stops what runs.
-func (r *EntryRepository) StopRunningTimer(ctx context.Context, userID uint, note string) error {
+// StopRunningTimer stops a running timer for the specified user (satisfies user.TimerStopper)
+// and returns its pre-stop snapshot for cascade audit logging.
+// A user with no running timer returns nil, nil: deactivation only stops what runs.
+func (r *EntryRepository) StopRunningTimer(ctx context.Context, userID uint, at time.Time, note string) (*user.StoppedEntry, error) {
 	db := DBFrom(ctx, r.db)
-	now := time.Now()
+	var running Entry
+	err := db.Where("user_id = ? AND end_at IS NULL AND deleted_at IS NULL", userID).First(&running).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
 	updates := map[string]any{
-		"end_at":     now,
-		"updated_at": now,
+		"end_at":     at,
+		"updated_at": at,
 	}
 	if note != "" {
 		updates["note"] = note
 	}
-	return db.Model(&Entry{}).
-		Where("user_id = ? AND end_at IS NULL AND deleted_at IS NULL", userID).
-		Updates(updates).Error
+	if err := db.Model(&Entry{}).Where("id = ?", running.ID).Updates(updates).Error; err != nil {
+		return nil, err
+	}
+	return &user.StoppedEntry{
+		ID:          running.ID,
+		WorkspaceID: running.WorkspaceID,
+		UserID:      running.UserID,
+		ProjectID:   running.ProjectID,
+		StartAt:     running.StartAt,
+		Timezone:    running.Timezone,
+		Note:        running.Note,
+		CreatedAt:   running.CreatedAt,
+		UpdatedAt:   running.UpdatedAt,
+	}, nil
 }

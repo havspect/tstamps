@@ -128,7 +128,42 @@ type UnitOfWork interface {
 	Run(ctx context.Context, fn func(ctx context.Context) error) error
 }
 
+// StoppedEntry captures a running entry's pre-stop fields so user deactivation
+// can record an entry.stop cascade audit event without importing internal/entry.
+type StoppedEntry struct {
+	ID          uint
+	WorkspaceID uint
+	UserID      uint
+	ProjectID   uint
+	StartAt     time.Time
+	Timezone    string
+	Note        string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+// AuditFields returns a map matching entry.Entry.AuditFields for audit logging.
+func (e *StoppedEntry) AuditFields(endAt *time.Time, note string, updatedAt time.Time) map[string]any {
+	if e == nil {
+		return nil
+	}
+	var deletedAt *time.Time
+	return map[string]any{
+		"id":           e.ID,
+		"workspace_id": e.WorkspaceID,
+		"user_id":      e.UserID,
+		"project_id":   e.ProjectID,
+		"start_at":     e.StartAt,
+		"end_at":       endAt,
+		"timezone":     e.Timezone,
+		"note":         note,
+		"created_at":   e.CreatedAt,
+		"updated_at":   updatedAt,
+		"deleted_at":   deletedAt,
+	}
+}
+
 // TimerStopper handles stopping running entry timers when a user is deactivated.
 type TimerStopper interface {
-	StopRunningTimer(ctx context.Context, userID uint, note string) error
+	StopRunningTimer(ctx context.Context, userID uint, at time.Time, note string) (*StoppedEntry, error)
 }

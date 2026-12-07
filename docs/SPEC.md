@@ -156,7 +156,7 @@ Errors are RFC 9457 problem+json. The stable machine-readable code lives in the 
 | POST | `/plan/repeat` | copy one week's plan into the following weeks `{week_start, weeks, team_id, user_id, project_id, dry_run}` |
 | GET/POST | `/vacations[?user_id]` | list readable vacations, or add the caller's own `{start_date, end_date, start_hours, end_hours?, note}`; `end_hours` is omitted for a one-day vacation |
 | DELETE | `/vacations/{id}` | remove one of the caller's own vacations |
-| GET | `/audit?from&to[&actor_user_id][&action][&target_type][&target_id][&limit]` | admin: role-based actions, newest first |
+| GET | `/audit?from&to[&actor_user_id][&action][&target_type][&target_id][&limit]` | admin: role-based and credential actions, newest first |
 | POST | `/oauth/register` | register an OAuth client |
 | GET/POST | `/oauth/authorize` | read the consent request / approve or deny it |
 | POST | `/oauth/token` | exchange a code or refresh token for tokens |
@@ -203,10 +203,10 @@ Actions that spend authority over other people's data are audited separately; se
 
 ## Audit log
 
-An audit event records a change made by a user whose authority over the target comes from a role — an admin, or a lead acting on their team's projects — never from ownership. A user editing their own entry writes none. The terms are in [GLOSSARY.md](../GLOSSARY.md).
+An audit event records a change made by a user whose authority over the target comes from a role — an admin, or a lead acting on their team's projects — or a self-service credential change (`user.password.change`, `token.create`, `token.revoke`). A user editing their own entry or vacation writes none. The terms are in [GLOSSARY.md](../GLOSSARY.md).
 
-- **Recorded:** user create, update, password reset; team create, rename, archive; `team.members.replace`; project create, update, restore, archive; entry restore; plan create, update, delete and availability (`plan.create`, `plan.update`, `plan.delete`, `plan.availability`); and the `entry.stop` that deactivating a user causes.
-- **Not recorded:** anything a user does to their own data — logging, editing, deleting entries, timer start and stop, own password change, own tokens — and login traffic, which stays in the stderr request line.
+- **Recorded:** user create, update, password reset, own password change (`user.password.change`); personal API token create and revoke (`token.create`, `token.revoke`); team create, rename, archive; `team.members.replace`; project create, update, restore, archive; entry restore; plan create, update, delete and availability (`plan.create`, `plan.update`, `plan.delete`, `plan.availability`); and the `entry.stop` that deactivating a user causes.
+- **Not recorded:** anything a user does to their own timekeeping data — logging, editing, deleting entries, timer start and stop, vacations — and login traffic, which stays in the stderr request line.
 - `changes` holds the audited fields before and after. Password and token hashes never appear; a password reset records that it happened.
 - Cascades write their own events: a team archive writes one `project.archive` per archived project, and a deactivation writes one `entry.stop` for the running entry it ends.
 - Events are append-only: no update or delete path and no retention job. They live in the workspace's rows, so backup and restore carry them. The log resists the application, not an operator who owns the file.

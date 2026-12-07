@@ -168,6 +168,7 @@ func New(deps Dependencies) http.Handler {
 	}
 
 	rootHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r = r.WithContext(withHTTPS(r.Context(), isHTTPS(r)))
 		// Well-known OAuth with workspace
 		if strings.HasPrefix(r.URL.Path, "/.well-known/oauth-authorization-server/w/") {
 			slugPrefix := "/.well-known/oauth-authorization-server/w/"
@@ -218,9 +219,9 @@ func New(deps Dependencies) http.Handler {
 			return
 		}
 
-		if r.URL.Path == "/login" && deps.DB != nil {
+		if r.URL.Path == "/login" && (r.Method == http.MethodGet || r.Method == http.MethodHead) && deps.DB != nil {
 			var workspaces []gormrepo.Workspace
-			_ = deps.DB.Order("id ASC").Find(&workspaces).Error
+			_ = deps.DB.WithContext(r.Context()).Order("id ASC").Limit(2).Find(&workspaces).Error
 			if len(workspaces) == 1 {
 				http.Redirect(w, r, "/w/"+workspaces[0].Slug+"/login", http.StatusFound)
 				return
@@ -295,10 +296,10 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 
-	version := 8
-	var pragmaVersion int
-	if err := s.deps.DB.Raw("PRAGMA user_version").Scan(&pragmaVersion).Error; err == nil && pragmaVersion > 0 {
-		version = pragmaVersion
+	version, err := gormrepo.CurrentSchemaVersion(s.deps.DB)
+	if err != nil {
+		writeProblem(w, problem(http.StatusServiceUnavailable, urnUnavailable, "the database schema version could not be read"))
+		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/havspect/tstamps/internal/audit"
+	"github.com/havspect/tstamps/internal/auth"
 	"github.com/havspect/tstamps/internal/team"
 	"github.com/havspect/tstamps/internal/user"
 )
@@ -225,8 +226,12 @@ func TestTeamRepository(t *testing.T) {
 	if err := teamRepo.Archive(ctxWs1, t1.ID, archiveTime); err != nil {
 		t.Fatalf("Archive team: %v", err)
 	}
-	if err := teamRepo.ArchiveProjectsByTeam(ctxWs1, t1.ID, archiveTime); err != nil {
+	archivedProjs, err := teamRepo.ArchiveProjectsByTeam(ctxWs1, t1.ID, archiveTime)
+	if err != nil {
 		t.Fatalf("ArchiveProjectsByTeam: %v", err)
+	}
+	if len(archivedProjs) != 1 || archivedProjs[0].ID != proj.ID {
+		t.Errorf("expected archived project %d, got %+v", proj.ID, archivedProjs)
 	}
 
 	archivedTeam, _ := teamRepo.GetByID(ctxWs1, t1.ID)
@@ -499,5 +504,103 @@ func TestUserRepository(t *testing.T) {
 	db.WithContext(ctxWs1).First(&checkDev, oauthDev.ID)
 	if checkDev.Status != 2 {
 		t.Errorf("expected OAuth device code status 2, got %d", checkDev.Status)
+	}
+}
+
+type fixedAuditClock time.Time
+
+func (c fixedAuditClock) Now() time.Time { return time.Time(c) }
+
+func TestCascadeAuditEventsInTransaction(t *testing.T) {
+	db := newTestDB(t)
+	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	clk := fixedAuditClock(now)
+	runner := NewTxRunner(db)
+	auditRepo := NewAuditRepository(db)
+	auditSvc := audit.New(auditRepo, clk)
+	teamRepo := NewTeamRepository(db)
+	userRepo := NewUserRepository(db)
+	entryRepo := NewEntryRepository(db)
+
+	teamSvc := team.New(teamRepo, runner, teamRepo, auditSvc, clk)
+	userSvc := user.New(userRepo, runner, auditSvc, entryRepo, clk)
+
+	ws := &Workspace{Slug: "acme", CreatedAt: now}
+	if err := db.Create(ws).Error; err != nil {
+		t.Fatalf("create workspace: %v", err)
+	}
+	ctxAdmin := auth.WithPrincipal(WithWorkspaceID(context.Background(), ws.ID), &auth.Principal{
+		WorkspaceID: ws.ID,
+		UserID:      1,
+		Roles:       []string{"admin"},
+	})
+
+	// 1. Archiving a team writes team.archive + one project.archive per active project.
+	tm, err := teamSvc.CreateTeam(ctxAdmin, "Platform")
+	if err != nil {
+		t.Fatalf("CreateTeam: %v", err)
+	}
+	alreadyArchived := now.Add(-time.Hour)
+	p1 := &Project{TeamID: tm.ID, Name: "Active One", Color: "#111111", CreatedAt: now, UpdatedAt: now}
+	p2 := &Project{TeamID: tm.ID, Name: "Active Two", Color: "#222222", CreatedAt: now, UpdatedAt: now}
+	p3 := &Project{TeamID: tm.ID, Name: "Already Archived", Color: "#333333", CreatedAt: now, UpdatedAt: now, ArchivedAt: &alreadyArchived}
+	for _, p := range []*Project{p1, p2, p3} {
+		if err := db.WithContext(ctxAdmin).Create(p).Error; err != nil {
+			t.Fatalf("create project %s: %v", p.Name, err)
+		}
+	}
+
+	if err := teamSvc.ArchiveTeam(ctxAdmin, tm.ID); err != nil {
+		t.Fatalf("ArchiveTeam: %v", err)
+	}
+
+	teamEvents, err := auditRepo.Query(ctxAdmin, audit.QueryFilter{Action: "project.archive"})
+	if err != nil {
+		t.Fatalf("query project.archive: %v", err)
+	}
+	if len(teamEvents) != 2 {
+		t.Fatalf("expected 2 project.archive events, got %d: %+v", len(teamEvents), teamEvents)
+	}
+
+	// 2. Deactivating a user with a running entry writes user.update + entry.stop.
+	if _, _, err := userSvc.CreateUser(ctxAdmin, user.CreateInput{Email: "admin@acme.com", Name: "Admin", IsAdmin: true}); err != nil {
+		t.Fatalf("CreateUser admin: %v", err)
+	}
+	member, _, err := userSvc.CreateUser(ctxAdmin, user.CreateInput{Email: "dev@acme.com", Name: "Dev", IsAdmin: false})
+	if err != nil {
+		t.Fatalf("CreateUser member: %v", err)
+	}
+	running := &Entry{
+		UserID:    member.ID,
+		ProjectID: p1.ID,
+		StartAt:   now.Add(-30 * time.Minute),
+		Timezone:  "UTC",
+		Note:      "in progress",
+		CreatedAt: now.Add(-30 * time.Minute),
+		UpdatedAt: now.Add(-30 * time.Minute),
+	}
+	if err := db.WithContext(ctxAdmin).Create(running).Error; err != nil {
+		t.Fatalf("create running entry: %v", err)
+	}
+
+	inactive := false
+	if _, err := userSvc.UpdateUser(ctxAdmin, user.UpdateInput{ID: member.ID, Active: &inactive}); err != nil {
+		t.Fatalf("UpdateUser deactivate: %v", err)
+	}
+
+	var stopped Entry
+	if err := db.WithContext(ctxAdmin).First(&stopped, running.ID).Error; err != nil {
+		t.Fatalf("reload entry: %v", err)
+	}
+	if stopped.EndAt == nil || stopped.Note != "stopped on deactivation" {
+		t.Fatalf("expected stopped entry with deactivation note, got %+v", stopped)
+	}
+
+	stopEvents, err := auditRepo.Query(ctxAdmin, audit.QueryFilter{Action: "entry.stop"})
+	if err != nil {
+		t.Fatalf("query entry.stop: %v", err)
+	}
+	if len(stopEvents) != 1 || stopEvents[0].TargetType != "entry" || stopEvents[0].TargetID != running.ID {
+		t.Fatalf("unexpected entry.stop events: %+v", stopEvents)
 	}
 }

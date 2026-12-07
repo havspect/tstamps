@@ -117,11 +117,118 @@ func TestOpenAPISpec(t *testing.T) {
 		t.Fatalf("Spec() returned empty bytes")
 	}
 
-	specStr := string(spec)
-	for _, expectedPath := range []string{"/api/v1/entries", "/api/v1/projects", "/api/v1/teams", "/api/v1/users"} {
-		if !strings.Contains(specStr, expectedPath) {
-			t.Errorf("expected spec to contain %s", expectedPath)
+	var doc struct {
+		Paths map[string]map[string]any `json:"paths"`
+	}
+	if err := json.Unmarshal(spec, &doc); err != nil {
+		t.Fatalf("decode spec: %v", err)
+	}
+
+	expected := map[string]bool{
+		"POST /api/v1/auth/login":             true,
+		"POST /api/v1/auth/logout":            true,
+		"GET /api/v1/me":                      true,
+		"POST /api/v1/me/password":            true,
+		"GET /api/v1/me/tokens":               true,
+		"POST /api/v1/me/tokens":              true,
+		"DELETE /api/v1/me/tokens/{id}":       true,
+		"GET /api/v1/me/oauth/grants":         true,
+		"DELETE /api/v1/me/oauth/grants/{id}": true,
+		"GET /api/v1/users":                   true,
+		"POST /api/v1/users":                  true,
+		"PATCH /api/v1/users/{id}":            true,
+		"POST /api/v1/users/{id}/password":    true,
+		"GET /api/v1/teams":                   true,
+		"POST /api/v1/teams":                  true,
+		"PATCH /api/v1/teams/{id}":            true,
+		"DELETE /api/v1/teams/{id}":           true,
+		"PUT /api/v1/teams/{id}/members":      true,
+		"GET /api/v1/projects":                true,
+		"POST /api/v1/projects":               true,
+		"PATCH /api/v1/projects/{id}":         true,
+		"DELETE /api/v1/projects/{id}":        true,
+		"POST /api/v1/projects/{id}/restore":  true,
+		"GET /api/v1/entries":                 true,
+		"POST /api/v1/entries":                true,
+		"PATCH /api/v1/entries/{id}":          true,
+		"DELETE /api/v1/entries/{id}":         true,
+		"POST /api/v1/entries/{id}/restore":   true,
+		"GET /api/v1/timer":                   true,
+		"POST /api/v1/timer/start":            true,
+		"POST /api/v1/timer/stop":             true,
+		"GET /api/v1/reports":                 true,
+		"GET /api/v1/reports.csv":             true,
+		"GET /api/v1/plan":                    true,
+		"PUT /api/v1/plan":                    true,
+		"PUT /api/v1/plan/availability":       true,
+		"POST /api/v1/plan/seed":              true,
+		"POST /api/v1/plan/repeat":            true,
+		"GET /api/v1/vacations":               true,
+		"POST /api/v1/vacations":              true,
+		"DELETE /api/v1/vacations/{id}":       true,
+		"GET /api/v1/audit":                   true,
+		"POST /api/v1/signup/validate-slug":   true,
+		"POST /api/v1/signup":                 true,
+		"GET /api/v1/signup/verify":           true,
+		"POST /api/v1/signup/complete":        true,
+		"POST /api/v1/signup/verify":          true,
+	}
+
+	httpMethods := map[string]bool{
+		"get": true, "post": true, "put": true, "patch": true,
+		"delete": true, "head": true, "options": true,
+	}
+
+	found := make(map[string]bool)
+	for path, methods := range doc.Paths {
+		for method := range methods {
+			m := strings.ToLower(method)
+			if !httpMethods[m] {
+				continue
+			}
+			key := strings.ToUpper(m) + " " + path
+			found[key] = true
+			if !expected[key] {
+				t.Errorf("unexpected route in /openapi.json: %s", key)
+			}
 		}
+	}
+	for route := range expected {
+		if !found[route] {
+			t.Errorf("missing route in /openapi.json: %s", route)
+		}
+	}
+}
+
+func TestLoginRedirect(t *testing.T) {
+	handler, deps := setupTestServer(t)
+
+	// Single workspace redirects GET /login -> /w/{slug}/login.
+	if err := deps.DB.Create(&gormrepo.Workspace{Slug: "acme", CreatedAt: time.Now()}).Error; err != nil {
+		t.Fatalf("create workspace acme: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/login", nil)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusFound {
+		t.Fatalf("single-workspace /login status = %d, want 302", rec.Code)
+	}
+	if loc := rec.Header().Get("Location"); loc != "/w/acme/login" {
+		t.Fatalf("single-workspace /login Location = %q, want /w/acme/login", loc)
+	}
+
+	// Multiple workspaces do not redirect /login.
+	if err := deps.DB.Create(&gormrepo.Workspace{Slug: "beta", CreatedAt: time.Now()}).Error; err != nil {
+		t.Fatalf("create workspace beta: %v", err)
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/login", nil)
+	handler.ServeHTTP(rec, req)
+	if rec.Code == http.StatusFound {
+		t.Fatalf("multi-workspace /login unexpectedly redirected to %q", rec.Header().Get("Location"))
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("multi-workspace /login status = %d, want 200", rec.Code)
 	}
 }
 

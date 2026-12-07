@@ -11,6 +11,11 @@ import (
 	"gorm.io/gorm"
 )
 
+// SchemaVersion is the model set this binary understands. It is stored in the
+// database's PRAGMA user_version so /healthz reports what is on disk, and an
+// older binary refuses a newer database.
+const SchemaVersion = 8
+
 //go:embed migrations/*.sql
 var migrationFS embed.FS
 
@@ -41,9 +46,27 @@ func AllModels() []any {
 	return allModels
 }
 
-// Migrate runs AutoMigrate for all models, executes all embedded migration SQL scripts,
-// and ensures the server-wide HMAC secret exists.
+// CurrentSchemaVersion returns the schema version recorded in PRAGMA user_version.
+func CurrentSchemaVersion(db *gorm.DB) (int, error) {
+	var version int
+	if err := db.Raw("PRAGMA user_version").Row().Scan(&version); err != nil {
+		return 0, err
+	}
+	return version, nil
+}
+
+// Migrate checks PRAGMA user_version, refuses databases written by a newer schema,
+// runs AutoMigrate for all models, executes all embedded migration SQL scripts,
+// ensures the server-wide HMAC secret exists, and records SchemaVersion.
 func Migrate(db *gorm.DB) error {
+	version, err := CurrentSchemaVersion(db)
+	if err != nil {
+		return fmt.Errorf("read schema version: %w", err)
+	}
+	if version > SchemaVersion {
+		return fmt.Errorf("database schema %d is newer than this binary (%d)", version, SchemaVersion)
+	}
+
 	if err := db.AutoMigrate(allModels...); err != nil {
 		return fmt.Errorf("automigrate: %w", err)
 	}
@@ -87,6 +110,12 @@ func Migrate(db *gorm.DB) error {
 			}
 		} else {
 			return fmt.Errorf("find server secret: %w", err)
+		}
+	}
+
+	if version != SchemaVersion {
+		if err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", SchemaVersion)).Error; err != nil {
+			return fmt.Errorf("write schema version: %w", err)
 		}
 	}
 

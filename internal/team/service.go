@@ -126,19 +126,33 @@ func (s *Service) ArchiveTeam(ctx context.Context, id uint) error {
 		if err := s.repo.Archive(txCtx, id, now); err != nil {
 			return err
 		}
+		var archivedProjects []ArchivedProject
 		if s.archiver != nil {
-			if err := s.archiver.ArchiveProjectsByTeam(txCtx, id, now); err != nil {
+			archivedProjects, err = s.archiver.ArchiveProjectsByTeam(txCtx, id, now)
+			if err != nil {
 				return err
 			}
 		}
 
-		return s.auditor.Record(txCtx, "team.archive", "team", id, map[string]any{
+		if err := s.auditor.Record(txCtx, "team.archive", "team", id, map[string]any{
 			"before": before,
 			"after": map[string]any{
 				"id":          id,
 				"archived_at": now,
 			},
-		})
+		}); err != nil {
+			return err
+		}
+
+		for _, proj := range archivedProjects {
+			if err := s.auditor.Record(txCtx, "project.archive", "project", proj.ID, map[string]any{
+				"before": proj.AuditFields(nil, proj.UpdatedAt),
+				"after":  proj.AuditFields(&now, now),
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

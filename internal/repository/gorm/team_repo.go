@@ -205,12 +205,36 @@ func (r *TeamRepository) ReplaceMemberships(ctx context.Context, teamID uint, me
 	})
 }
 
-// ArchiveProjectsByTeam cascades archiving to all active projects owned by teamID.
-func (r *TeamRepository) ArchiveProjectsByTeam(ctx context.Context, teamID uint, at time.Time) error {
-	return DBFrom(ctx, r.db).Model(&Project{}).
+// ArchiveProjectsByTeam cascades archiving to all active projects owned by teamID
+// and returns their pre-archive snapshots for cascade audit events.
+func (r *TeamRepository) ArchiveProjectsByTeam(ctx context.Context, teamID uint, at time.Time) ([]team.ArchivedProject, error) {
+	db := DBFrom(ctx, r.db)
+	var rows []Project
+	if err := db.Where("team_id = ? AND archived_at IS NULL", teamID).Order("id ASC").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	if err := db.Model(&Project{}).
 		Where("team_id = ? AND archived_at IS NULL", teamID).
 		Updates(map[string]any{
 			"archived_at": at,
 			"updated_at":  at,
-		}).Error
+		}).Error; err != nil {
+		return nil, err
+	}
+	out := make([]team.ArchivedProject, 0, len(rows))
+	for _, p := range rows {
+		out = append(out, team.ArchivedProject{
+			ID:          p.ID,
+			WorkspaceID: p.WorkspaceID,
+			TeamID:      p.TeamID,
+			Name:        p.Name,
+			Color:       p.Color,
+			CreatedAt:   p.CreatedAt,
+			UpdatedAt:   p.UpdatedAt,
+		})
+	}
+	return out, nil
 }
