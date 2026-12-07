@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/havspect/tstamps/internal/audit"
 	"github.com/havspect/tstamps/internal/auth"
 	"github.com/havspect/tstamps/internal/authz"
 	"github.com/havspect/tstamps/internal/clock"
@@ -12,39 +13,30 @@ import (
 // Service coordinates team operations and membership lifecycle.
 type Service struct {
 	repo     Repository
+	uow      UnitOfWork
 	archiver ProjectArchiver
-	auditor  Auditor
+	auditor  audit.Recorder
 	clock    clock.Clock
 }
 
 // New creates a new team Service.
-func New(repo Repository, archiver ProjectArchiver, auditor Auditor, clk clock.Clock) *Service {
+func New(repo Repository, uow UnitOfWork, archiver ProjectArchiver, auditor audit.Recorder, clk clock.Clock) *Service {
 	if clk == nil {
 		clk = clock.System{}
 	}
 	return &Service{
 		repo:     repo,
+		uow:      uow,
 		archiver: archiver,
 		auditor:  auditor,
 		clock:    clk,
 	}
 }
 
-func requireAdmin(ctx context.Context) (*auth.Principal, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
-	}
-	if !p.IsAdmin() {
-		return nil, authz.ErrForbidden
-	}
-	return p, nil
-}
-
 // CreateTeam creates a new team and records an audit event. Requires administrator role.
 func (s *Service) CreateTeam(ctx context.Context, name string) (*Team, error) {
-	p, err := requireAdmin(ctx)
-	if err != nil {
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckManageTeam(p); err != nil {
 		return nil, err
 	}
 
@@ -61,14 +53,15 @@ func (s *Service) CreateTeam(ctx context.Context, name string) (*Team, error) {
 		UpdatedAt:   now,
 	}
 
-	if err := s.repo.Create(ctx, t); err != nil {
-		return nil, err
-	}
-
-	if s.auditor != nil {
-		_ = s.auditor.Record(ctx, "team.create", "team", t.ID, map[string]any{
+	if err := s.uow.Run(ctx, func(txCtx context.Context) error {
+		if err := s.repo.Create(txCtx, t); err != nil {
+			return err
+		}
+		return s.auditor.Record(txCtx, "team.create", "team", t.ID, map[string]any{
 			"after": t,
 		})
+	}); err != nil {
+		return nil, err
 	}
 
 	return t, nil
@@ -76,7 +69,8 @@ func (s *Service) CreateTeam(ctx context.Context, name string) (*Team, error) {
 
 // RenameTeam renames an existing team and records an audit event. Requires administrator role.
 func (s *Service) RenameTeam(ctx context.Context, id uint, name string) (*Team, error) {
-	if _, err := requireAdmin(ctx); err != nil {
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckManageTeam(p); err != nil {
 		return nil, err
 	}
 
@@ -85,25 +79,28 @@ func (s *Service) RenameTeam(ctx context.Context, id uint, name string) (*Team, 
 		return nil, ErrInvalidName
 	}
 
-	before, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
+	var after Team
+	if err := s.uow.Run(ctx, func(txCtx context.Context) error {
+		before, err := s.repo.GetByID(txCtx, id)
+		if err != nil {
+			return err
+		}
 
-	now := s.clock.Now()
-	after := *before
-	after.Name = name
-	after.UpdatedAt = now
+		now := s.clock.Now()
+		after = *before
+		after.Name = name
+		after.UpdatedAt = now
 
-	if err := s.repo.Update(ctx, &after); err != nil {
-		return nil, err
-	}
+		if err := s.repo.Update(txCtx, &after); err != nil {
+			return err
+		}
 
-	if s.auditor != nil {
-		_ = s.auditor.Record(ctx, "team.rename", "team", id, map[string]any{
+		return s.auditor.Record(txCtx, "team.rename", "team", id, map[string]any{
 			"before": before,
 			"after":  &after,
 		})
+	}); err != nil {
+		return nil, err
 	}
 
 	return &after, nil
@@ -111,42 +108,44 @@ func (s *Service) RenameTeam(ctx context.Context, id uint, name string) (*Team, 
 
 // ArchiveTeam archives a team and cascades archiving to all of its projects. Requires administrator role.
 func (s *Service) ArchiveTeam(ctx context.Context, id uint) error {
-	if _, err := requireAdmin(ctx); err != nil {
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckManageTeam(p); err != nil {
 		return err
 	}
 
-	before, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return err
-	}
+	return s.uow.Run(ctx, func(txCtx context.Context) error {
+		before, err := s.repo.GetByID(txCtx, id)
+		if err != nil {
+			return err
+		}
+		if before.ArchivedAt != nil {
+			return nil
+		}
 
-	now := s.clock.Now()
-	if before.ArchivedAt == nil {
-		if err := s.repo.Archive(ctx, id, now); err != nil {
+		now := s.clock.Now()
+		if err := s.repo.Archive(txCtx, id, now); err != nil {
 			return err
 		}
 		if s.archiver != nil {
-			if err := s.archiver.ArchiveProjectsByTeam(ctx, id, now); err != nil {
+			if err := s.archiver.ArchiveProjectsByTeam(txCtx, id, now); err != nil {
 				return err
 			}
 		}
-		if s.auditor != nil {
-			_ = s.auditor.Record(ctx, "team.archive", "team", id, map[string]any{
-				"before": before,
-				"after": map[string]any{
-					"id":          id,
-					"archived_at": now,
-				},
-			})
-		}
-	}
 
-	return nil
+		return s.auditor.Record(txCtx, "team.archive", "team", id, map[string]any{
+			"before": before,
+			"after": map[string]any{
+				"id":          id,
+				"archived_at": now,
+			},
+		})
+	})
 }
 
 // ReplaceMembers atomically replaces a team's memberships and records an audit event. Requires administrator role.
 func (s *Service) ReplaceMembers(ctx context.Context, teamID uint, members []MembershipInput) error {
-	if _, err := requireAdmin(ctx); err != nil {
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckManageTeam(p); err != nil {
 		return err
 	}
 
@@ -169,10 +168,7 @@ func (s *Service) ReplaceMembers(ctx context.Context, teamID uint, members []Mem
 	}
 
 	now := s.clock.Now()
-	var wsID uint
-	if p, ok := auth.PrincipalFrom(ctx); ok && p != nil {
-		wsID = p.WorkspaceID
-	}
+	wsID := p.WorkspaceID
 
 	domMembers := make([]Membership, 0, len(members))
 	for _, m := range members {
@@ -185,27 +181,21 @@ func (s *Service) ReplaceMembers(ctx context.Context, teamID uint, members []Mem
 		})
 	}
 
-	if err := s.repo.ReplaceMemberships(ctx, teamID, domMembers); err != nil {
-		return err
-	}
-
-	if s.auditor != nil {
-		_ = s.auditor.Record(ctx, "team.members.replace", "team", teamID, map[string]any{
+	return s.uow.Run(ctx, func(txCtx context.Context) error {
+		if err := s.repo.ReplaceMemberships(txCtx, teamID, domMembers); err != nil {
+			return err
+		}
+		return s.auditor.Record(txCtx, "team.members.replace", "team", teamID, map[string]any{
 			"members": domMembers,
 		})
-	}
-
-	return nil
+	})
 }
 
 // ListTeams lists all teams with their memberships. Requires admin or lead role.
 func (s *Service) ListTeams(ctx context.Context, includeArchived bool) ([]TeamWithMembers, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
-	}
-	if !p.IsAdmin() && !p.HasRole("lead") {
-		return nil, authz.ErrForbidden
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckViewTeam(p, authz.Team{}); err != nil {
+		return nil, err
 	}
 
 	return s.repo.List(ctx, includeArchived)
@@ -213,12 +203,9 @@ func (s *Service) ListTeams(ctx context.Context, includeArchived bool) ([]TeamWi
 
 // GetByID returns the specified team. Requires admin or lead of the team.
 func (s *Service) GetByID(ctx context.Context, id uint) (*Team, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
-	}
-	if !p.IsAdmin() && !(p.HasRole("lead") && p.LeadsTeam(id)) {
-		return nil, authz.ErrForbidden
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckViewTeam(p, authz.Team{ID: id}); err != nil {
+		return nil, err
 	}
 
 	return s.repo.GetByID(ctx, id)

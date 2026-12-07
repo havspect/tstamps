@@ -32,8 +32,3 @@ type TeamChecker interface {
 type UnitOfWork interface {
 	Run(ctx context.Context, fn func(ctx context.Context) error) error
 }
-
-// AuditRecorder records an immutable audit log entry.
-type AuditRecorder interface {
-	Record(ctx context.Context, action string, targetType string, targetID uint, changes any) error
-}

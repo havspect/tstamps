@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/havspect/tstamps/internal/audit"
 	"github.com/havspect/tstamps/internal/auth"
 	"github.com/havspect/tstamps/internal/authz"
 	"github.com/havspect/tstamps/internal/clock"
@@ -11,41 +12,34 @@ import (
 
 // Service provides project domain operations enforcing authorization and invariant rules.
 type Service struct {
-	repo       Repository
-	uow        UnitOfWork
-	audit      AuditRecorder
-	teams      TeamChecker
-	authorizer authz.Authorizer
-	clock      clock.Clock
+	repo  Repository
+	uow   UnitOfWork
+	audit audit.Recorder
+	teams TeamChecker
+	clock clock.Clock
 }
 
 // NewService creates a new project domain Service.
 func NewService(
 	repo Repository,
 	uow UnitOfWork,
-	audit AuditRecorder,
+	audit audit.Recorder,
 	teams TeamChecker,
-	authorizer authz.Authorizer,
 	clk clock.Clock,
 ) *Service {
 	return &Service{
-		repo:       repo,
-		uow:        uow,
-		audit:      audit,
-		teams:      teams,
-		authorizer: authorizer,
-		clock:      clk,
+		repo:  repo,
+		uow:   uow,
+		audit: audit,
+		teams: teams,
+		clock: clk,
 	}
 }
 
 // CreateProject creates a new project under the given team (audited).
 func (s *Service) CreateProject(ctx context.Context, teamID uint, name, color string) (*Project, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
-	}
-
-	if err := s.authorizer.Check(ctx, p, authz.ActionManageProject, authz.ProjectResource{TeamID: teamID}); err != nil {
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckManageProject(p, authz.Project{TeamID: teamID}); err != nil {
 		return nil, err
 	}
 
@@ -75,12 +69,9 @@ func (s *Service) CreateProject(ctx context.Context, teamID uint, name, color st
 		if err := s.repo.Create(txCtx, proj); err != nil {
 			return err
 		}
-		if s.audit != nil {
-			return s.audit.Record(txCtx, "project.create", "project", proj.ID, map[string]any{
-				"after": proj.AuditFields(),
-			})
-		}
-		return nil
+		return s.audit.Record(txCtx, "project.create", "project", proj.ID, map[string]any{
+			"after": proj.AuditFields(),
+		})
 	})
 	if err != nil {
 		return nil, err
@@ -90,19 +81,19 @@ func (s *Service) CreateProject(ctx context.Context, teamID uint, name, color st
 
 // UpdateProject updates fields of a project, and verifies HasEntries==false if the team changes (audited).
 func (s *Service) UpdateProject(ctx context.Context, id uint, teamID *uint, name, color *string, archived *bool) (*Project, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
+	p, err := authz.Principal(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	var updated *Project
-	err := s.uow.Run(ctx, func(txCtx context.Context) error {
+	err = s.uow.Run(ctx, func(txCtx context.Context) error {
 		before, err := s.repo.GetByID(txCtx, id)
 		if err != nil || before == nil {
 			return ErrNotFound
 		}
 
-		if err := s.authorizer.Check(txCtx, p, authz.ActionManageProject, authz.ProjectResource{
+		if err := authz.CheckManageProject(p, authz.Project{
 			TeamID:   before.TeamID,
 			Archived: before.ArchivedAt != nil,
 		}); err != nil {
@@ -112,7 +103,7 @@ func (s *Service) UpdateProject(ctx context.Context, id uint, teamID *uint, name
 		beforeAudit := before.AuditFields()
 
 		if teamID != nil && *teamID != before.TeamID {
-			if err := s.authorizer.Check(txCtx, p, authz.ActionManageProject, authz.ProjectResource{TeamID: *teamID}); err != nil {
+			if err := authz.CheckManageProject(p, authz.Project{TeamID: *teamID}); err != nil {
 				return err
 			}
 
@@ -165,13 +156,11 @@ func (s *Service) UpdateProject(ctx context.Context, id uint, teamID *uint, name
 			return err
 		}
 
-		if s.audit != nil {
-			if err := s.audit.Record(txCtx, "project.update", "project", id, map[string]any{
-				"before": beforeAudit,
-				"after":  after.AuditFields(),
-			}); err != nil {
-				return err
-			}
+		if err := s.audit.Record(txCtx, "project.update", "project", id, map[string]any{
+			"before": beforeAudit,
+			"after":  after.AuditFields(),
+		}); err != nil {
+			return err
 		}
 
 		updated = after
@@ -185,9 +174,9 @@ func (s *Service) UpdateProject(ctx context.Context, id uint, teamID *uint, name
 
 // ArchiveProject archives a project (audited).
 func (s *Service) ArchiveProject(ctx context.Context, id uint) error {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return authz.ErrUnauthorized
+	p, err := authz.Principal(ctx)
+	if err != nil {
+		return err
 	}
 
 	return s.uow.Run(ctx, func(txCtx context.Context) error {
@@ -196,7 +185,7 @@ func (s *Service) ArchiveProject(ctx context.Context, id uint) error {
 			return ErrNotFound
 		}
 
-		if err := s.authorizer.Check(txCtx, p, authz.ActionManageProject, authz.ProjectResource{
+		if err := authz.CheckManageProject(p, authz.Project{
 			TeamID:   before.TeamID,
 			Archived: before.ArchivedAt != nil,
 		}); err != nil {
@@ -214,34 +203,28 @@ func (s *Service) ArchiveProject(ctx context.Context, id uint) error {
 			return err
 		}
 
-		if s.audit != nil {
-			return s.audit.Record(txCtx, "project.archive", "project", id, map[string]any{
-				"before": beforeAudit,
-				"after":  after.AuditFields(),
-			})
-		}
-		return nil
+		return s.audit.Record(txCtx, "project.archive", "project", id, map[string]any{
+			"before": beforeAudit,
+			"after":  after.AuditFields(),
+		})
 	})
 }
 
 // RestoreProject restores an archived project, verifying the owning team is active (admin only, audited).
 func (s *Service) RestoreProject(ctx context.Context, id uint) (*Project, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
+	p, err := authz.Principal(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	var restored *Project
-	err := s.uow.Run(ctx, func(txCtx context.Context) error {
+	err = s.uow.Run(ctx, func(txCtx context.Context) error {
 		before, err := s.repo.GetByID(txCtx, id)
 		if err != nil || before == nil {
 			return ErrNotFound
 		}
 
-		if err := s.authorizer.Check(txCtx, p, authz.ActionRestoreProject, authz.ProjectResource{
-			TeamID:   before.TeamID,
-			Archived: true,
-		}); err != nil {
+		if err := authz.CheckRestoreProject(p); err != nil {
 			return err
 		}
 
@@ -263,13 +246,11 @@ func (s *Service) RestoreProject(ctx context.Context, id uint) (*Project, error)
 			return err
 		}
 
-		if s.audit != nil {
-			if err := s.audit.Record(txCtx, "project.restore", "project", id, map[string]any{
-				"before": beforeAudit,
-				"after":  after.AuditFields(),
-			}); err != nil {
-				return err
-			}
+		if err := s.audit.Record(txCtx, "project.restore", "project", id, map[string]any{
+			"before": beforeAudit,
+			"after":  after.AuditFields(),
+		}); err != nil {
+			return err
 		}
 
 		restored = after
@@ -283,13 +264,9 @@ func (s *Service) RestoreProject(ctx context.Context, id uint) (*Project, error)
 
 // ListProjects lists projects according to permissions and archive filter.
 func (s *Service) ListProjects(ctx context.Context, includeArchived bool) ([]Project, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
-	}
-
-	if includeArchived && !p.IsAdmin() {
-		return nil, authz.ErrForbidden
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckViewProject(p, authz.Project{Archived: includeArchived}); err != nil {
+		return nil, err
 	}
 
 	filter := ListFilter{
@@ -300,9 +277,9 @@ func (s *Service) ListProjects(ctx context.Context, includeArchived bool) ([]Pro
 
 // GetByID returns the project by id if viewable by the user.
 func (s *Service) GetByID(ctx context.Context, id uint) (*Project, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
+	p, err := authz.Principal(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	proj, err := s.repo.GetByID(ctx, id)
@@ -310,7 +287,7 @@ func (s *Service) GetByID(ctx context.Context, id uint) (*Project, error) {
 		return nil, ErrNotFound
 	}
 
-	if err := s.authorizer.Check(ctx, p, authz.ActionViewProject, authz.ProjectResource{
+	if err := authz.CheckViewProject(p, authz.Project{
 		TeamID:   proj.TeamID,
 		Archived: proj.ArchivedAt != nil,
 	}); err != nil {

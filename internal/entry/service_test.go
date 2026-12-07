@@ -173,7 +173,6 @@ func newTestService() (*Service, *fakeRepo, *fakeAudit, *fakeProjects, *mockCloc
 		&fakeUOW{},
 		audit,
 		projects,
-		authz.NewPolicyEngine(),
 		clk,
 	)
 	return svc, repo, audit, projects, clk

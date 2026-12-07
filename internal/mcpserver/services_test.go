@@ -237,9 +237,11 @@ func TestServicesAPIListEntriesDefaultsToThisWeek(t *testing.T) {
 		LedTeamIDs: nil,
 	}
 
+	before := time.Now()
 	if _, err := api.ListEntries(apitypes.EntryQuery{}); err != nil {
 		t.Fatalf("ListEntries: %v", err)
 	}
+	after := time.Now()
 	from, to := entries.filter.From, entries.filter.To
 	if from == nil || to == nil {
 		t.Fatalf("default range missing: from=%v to=%v", from, to)
@@ -247,9 +249,30 @@ func TestServicesAPIListEntriesDefaultsToThisWeek(t *testing.T) {
 	if to.Sub(*from) != 7*24*time.Hour {
 		t.Errorf("default range = %s to %s, want one week", from, to)
 	}
-	now := time.Now()
-	if now.Before(*from) || !now.Before(*to) {
-		t.Errorf("default range %s to %s does not contain now", from, to)
+	wantFromA, wantToA := entry.CurrentWeek(before, "Pacific/Kiritimati")
+	wantFromB, wantToB := entry.CurrentWeek(after, "Pacific/Kiritimati")
+	if (!from.Equal(wantFromA) || !to.Equal(wantToA)) && (!from.Equal(wantFromB) || !to.Equal(wantToB)) {
+		t.Errorf("default range = %s to %s, want caller week %s to %s", from, to, wantFromA, wantToA)
+	}
+}
+
+// A board the caller did not date covers the month after this one in the
+// caller's own zone, the range the REST board defaults to.
+func TestServicesAPIPlanDefaultsToCallersMonth(t *testing.T) {
+	api, users, _, _, _, _, plans := servicesWith()
+	users.profile = &user.Profile{User: user.User{ID: 1, Timezone: "Pacific/Kiritimati"}}
+	plans.board = &plan.Board{}
+
+	before := time.Now()
+	if _, err := api.Plan(apitypes.PlanQuery{}); err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	after := time.Now()
+	wantFromA, wantToA := plan.DefaultRange(before, "Pacific/Kiritimati")
+	wantFromB, wantToB := plan.DefaultRange(after, "Pacific/Kiritimati")
+	from, to := plans.filter.From, plans.filter.To
+	if (!from.Equal(wantFromA) || !to.Equal(wantToA)) && (!from.Equal(wantFromB) || !to.Equal(wantToB)) {
+		t.Errorf("default range = %s to %s, want caller month %s to %s", from, to, wantFromA, wantToA)
 	}
 }
 

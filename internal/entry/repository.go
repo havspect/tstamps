@@ -37,11 +37,6 @@ type UnitOfWork interface {
 	Run(ctx context.Context, fn func(ctx context.Context) error) error
 }
 
-// AuditRecorder records an immutable audit log entry.
-type AuditRecorder interface {
-	Record(ctx context.Context, action string, targetType string, targetID uint, changes any) error
-}
-
 // ProjectChecker verifies project validity and availability for time tracking.
 type ProjectChecker interface {
 	IsProjectLoggable(ctx context.Context, projectID uint) (bool, error)

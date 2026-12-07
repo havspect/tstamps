@@ -45,14 +45,14 @@ build-prod os="" arch="": types
     CGO_ENABLED=0 GOOS={{os}} GOARCH={{arch}} go build -tags web -trimpath -ldflags='-s -w' -o tstamps-server ./cmd/tstamps-server
 
 # Build locally and deploy with Ansible: just deploy time.example.com [user] [arch]
-deploy host user="root" arch="amd64":
+deploy host user="" arch="amd64":
     just build-prod linux {{arch}}
-    ansible-playbook -i "{{host}}," -u {{user}} deploy/ansible/deploy.yml
+    ansible-playbook -i "{{host}},"{{ if user == "" { "" } else { " -u " + quote(user) } }} deploy/ansible/deploy.yml
 
 # Build locally and deploy the public demo: just deploy-demo demo.example.com [user] [arch]
-deploy-demo host user="root" arch="amd64":
+deploy-demo host user="" arch="amd64":
     just build-prod linux {{arch}}
-    ansible-playbook -K -i "{{host}}," -u {{user}} deploy/ansible/deploy-demo.yml
+    ansible-playbook -K -i "{{host}},"{{ if user == "" { "" } else { " -u " + quote(user) } }} deploy/ansible/deploy-demo.yml
 
 # Provision a fresh Debian/Ubuntu VM as root with Ansible: just provision example.com [domain] [admin-email]. The domain must already resolve to the host.
 provision host domain="" email="" arch="amd64":

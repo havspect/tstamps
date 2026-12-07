@@ -71,7 +71,7 @@ type ProjectArchiver interface {
 	ArchiveProjectsByTeam(ctx context.Context, teamID uint, at time.Time) error
 }
 
-// Auditor defines the audit recording interface.
-type Auditor interface {
-	Record(ctx context.Context, action, targetType string, targetID uint, changes any) error
+// UnitOfWork runs operations inside a transactional boundary.
+type UnitOfWork interface {
+	Run(ctx context.Context, fn func(ctx context.Context) error) error
 }

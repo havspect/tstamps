@@ -8,6 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/havspect/tstamps/internal/entry"
 	"github.com/havspect/tstamps/internal/report"
 )
 
@@ -115,16 +116,7 @@ func (s *Server) buildReportFilter(ctx context.Context, in *reportInput) (report
 		if s.deps.Clock != nil {
 			now = s.deps.Clock.Now()
 		}
-		loc, err := time.LoadLocation(tz)
-		if err != nil {
-			loc = time.UTC
-		}
-		local := now.In(loc)
-		monday := time.Date(local.Year(), local.Month(), local.Day()-((int(local.Weekday())+6)%7), 0, 0, 0, 0, loc)
-		y, m, d := monday.Date()
-		ny, nm, nd := monday.AddDate(0, 0, 7).Date()
-		filter.From = time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
-		filter.To = time.Date(ny, nm, nd, 0, 0, 0, 0, time.UTC)
+		filter.From, filter.To = entry.CurrentWeek(now, tz)
 	}
 
 	return filter, nil

@@ -207,12 +207,8 @@ func register(s *sdk.Server, api API) {
 	sdk.AddTool(s, readOnly("get_plan",
 		"Planned hours per person, project and ISO week, with each person's weekly capacity and the weeks of the range. Omit from and to for next month. A member sees their own row; a lead sees their teams' projects and any other load that person carries on other teams as 'other' hours; an admin sees everything."),
 		func(ctx context.Context, _ *sdk.CallToolRequest, in PlanInput) (*sdk.CallToolResult, apitypes.PlanBoard, error) {
-			from, to, err := nextMonthRange(in.From, in.To, time.Now())
-			if err != nil {
-				return nil, apitypes.PlanBoard{}, err
-			}
 			board, err := api.Plan(apitypes.PlanQuery{
-				From: from.Format(dateLayout), To: to.Format(dateLayout),
+				From: in.From, To: in.To,
 				TeamID: in.TeamID, UserID: in.UserID,
 			})
 			if err != nil {

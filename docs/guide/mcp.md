@@ -1,40 +1,19 @@
 # MCP
 
-Tstamps supports two MCP connection modes over the same tool registry:
+An agent reaches Tstamps over MCP in one of two ways. Both serve the same tools with the same answers and the same permissions. They differ in where the process runs and how the credential travels.
 
-1. **Remote MCP (Streamable HTTP)** at `https://time.example.com/w/<slug>/mcp`, authenticated via the workspace's built-in **OAuth 2.1** authorization server (discovery, dynamic client registration, and PKCE `S256`).
-2. **Local stdio MCP (`tstamps mcp`)**, which uses the same config file and token as the CLI and talks to the HTTP API without opening the database.
+| Route | Endpoint | Credential | Choose it when |
+| --- | --- | --- | --- |
+| Local stdio | `tstamps mcp` | `TSTAMPS_URL` and `TSTAMPS_TOKEN`, or the CLI config file | The client can start a local process and the `tstamps` binary is on that machine. |
+| Streamable HTTP | `https://time.example.com/w/<slug>/mcp` | `Authorization: Bearer <token>` | The client runs elsewhere: a hosted chat, a container, another machine. |
 
-Use either mode when an agent should start, stop, correct or read entries with the permissions of the user who authorized it. Both modes serve the same tools with the same answers; only the transport and the credential differ. The shipped agent skill wraps this setup for Amp, Claude, Codex, Langdock and OpenCode: see [Agents](./agents/index.md).
+The stdio route needs only the CLI to reach the server; the client never opens a connection of its own. The HTTP route needs the server to be reachable from wherever the client runs, which for a hosted client means a public HTTPS address.
 
-## Connect over Remote MCP (OAuth 2.1)
+Both routes act as one person. The token belongs to a user, and every tool runs with that user's role: a member reads their own entries, a lead also reads entries on their teams' projects, an admin reads everything. The shipped agent skill wraps this setup for Amp, Claude, Codex, Langdock and OpenCode: see [Agents](./agents/index.md).
 
-Point an MCP client that supports Streamable HTTP and OAuth 2.1 directly at your workspace's `/mcp` endpoint:
+## Give the agent its own token
 
-```json
-{
-  "mcpServers": {
-    "tstamps": {
-      "url": "https://time.example.com/w/example.com/mcp"
-    }
-  }
-}
-```
-
-When the client connects without a token:
-
-1. `/w/<slug>/mcp` replies `401` with `WWW-Authenticate` pointing to `/.well-known/oauth-protected-resource`.
-2. The client discovers the workspace's OAuth 2.1 endpoints from `/.well-known/oauth-authorization-server`, registers itself as a public client at `POST /api/v1/oauth/register`, and opens `/w/<slug>/oauth/authorize` in your browser with PKCE (`S256`).
-3. You sign in (if not already signed in) and approve the requested scopes (`tstamps.read`, `tstamps.write`).
-4. You can review and revoke connected OAuth clients at any time on **/tokens** in the web UI.
-
-In local development (`just dev`), point the client at Vite on `http://localhost:5173/w/<slug>/mcp` rather than `:8080` so `/w/<slug>/oauth/authorize` opens in the dev UI.
-
-## Connect over local stdio (`tstamps mcp`)
-
-### Give the agent its own token
-
-If you are not using `tstamps login` (OAuth device grant) on the same machine, create a personal token named for the agent. It is shown once.
+Create a personal token named for the agent. It is shown once, and it works on either route.
 
 ::: code-group
 ```sh [Linux]
@@ -50,11 +29,13 @@ tstamps tokens create agent
 ```
 :::
 
-The token acts as the user who created it. Revoke it with `tstamps tokens rm <id>` when the agent no longer needs it.
+The token acts as the user who created it. Revoke it with `tstamps tokens rm <id>` when the agent no longer needs it; the web UI lists the same tokens on **/tokens**. A token from one workspace is refused by another, so mint it in the workspace the agent should use.
 
-## Configure the client
+If the client runs on the same machine as `tstamps login`, it can use that login instead; see the stdio route below.
 
-Point an MCP client at the `tstamps` binary and pass the server URL and token as environment variables:
+## Route 1: local stdio (`tstamps mcp`)
+
+Point the client at the `tstamps` binary and pass the workspace URL and the token as environment variables:
 
 ```json
 {
@@ -73,9 +54,45 @@ Point an MCP client at the `tstamps` binary and pass the server URL and token as
 
 Put this in the MCP client's own config file. On Windows, use the full path to `tstamps.exe` if the client does not inherit `Path`, for example `%LOCALAPPDATA%\tstamps\tstamps.exe`.
 
-Set `TSTAMPS_URL` to the workspace URL, `https://time.example.com/w/example.com`, and use a token from that workspace. A token minted elsewhere is rejected. See [Workspaces](./workspaces.md).
+Set `TSTAMPS_URL` to the workspace URL, `https://time.example.com/w/example.com`, and use a token from that workspace. See [Workspaces](./workspaces.md).
 
 If `TSTAMPS_URL` and `TSTAMPS_TOKEN` are omitted, the MCP server falls back to the same rules as the CLI: flags, then environment, then `~/.config/tstamps/config.json`.
+
+`tstamps mcp` talks to the HTTP API and never opens the database, so it needs no SQLite file, no server-side install and no write access to the server's disk. It blocks until the client closes the stream, and writes nothing to stdout but protocol frames.
+
+## Route 2: Streamable HTTP
+
+The endpoint is the workspace URL plus `/mcp`:
+
+```text
+https://time.example.com/w/example.com/mcp
+```
+
+Send the token as a bearer credential. In Claude Code's configuration an entry looks like this:
+
+```json
+{
+  "mcpServers": {
+    "tstamps": {
+      "type": "http",
+      "url": "https://time.example.com/w/example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ts_..."
+      }
+    }
+  }
+}
+```
+
+The field names are not universal: Claude Code calls the type `http`, OpenCode calls it `remote`, and Langdock asks for the URL in a form. The [client pages](./agents/index.md#clients) give the exact entry for each surface.
+
+A personal token and the access token that `tstamps login` stores are both accepted. The endpoint also answers at `https://time.example.com/mcp`, where the token alone names the workspace; share the `/w/<slug>/mcp` form, because it names the workspace too and keeps the client's discovery on the right slug.
+
+In local development (`just dev`), point the client at Vite on `http://localhost:5173/w/<slug>/mcp` rather than `:8080`, because Vite proxies `/w` and `/.well-known` and serves the workspace pages.
+
+### Browser sign-in is not available yet
+
+The workspace publishes OAuth 2.1 discovery metadata and `tstamps login` uses the device grant, but a connector that signs in through the browser cannot connect yet: the endpoint does not start a sign-in, and the consent page is not available. Give the connector a bearer token as above, or use the stdio route.
 
 ## Tools
 

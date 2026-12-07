@@ -68,7 +68,11 @@ header {
 }
 
 header .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
   font-weight: 650;
+  letter-spacing: -0.02em;
   color: var(--text);
 }
 
@@ -140,6 +144,20 @@ main {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+}
+
+.auth-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  margin-bottom: var(--space-2);
+}
+
+.auth-brand:hover {
+  text-decoration: none;
 }
 
 .auth wa-input,

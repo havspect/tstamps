@@ -17,6 +17,8 @@ type Service struct {
 	clock clock.Clock
 }
 
+var _ Recorder = (*Service)(nil)
+
 // New creates a new audit Service.
 func New(repo Repository, clk clock.Clock) *Service {
 	if clk == nil {
@@ -30,6 +32,16 @@ func New(repo Repository, clk clock.Clock) *Service {
 
 // Record creates and appends an AuditEvent using actor provenance from ctx.
 func (s *Service) Record(ctx context.Context, action, targetType string, targetID uint, changes any) error {
+	changesStr, err := encodeChanges(changes)
+	if err != nil {
+		return err
+	}
+	return s.repo.Record(ctx, s.event(ctx, action, targetType, targetID, changesStr))
+}
+
+// event is the one place that turns the caller's authority into stored
+// provenance: the personal token, the OAuth grant, the role and the clock time.
+func (s *Service) event(ctx context.Context, action, targetType string, targetID uint, changes string) *AuditEvent {
 	var (
 		wsID      uint
 		actorUID  uint
@@ -43,43 +55,19 @@ func (s *Service) Record(ctx context.Context, action, targetType string, targetI
 		wsID = p.WorkspaceID
 		actorUID = p.UserID
 		clientID = p.ClientID
-		if p.TokenID != "" {
-			if tid, err := strconv.ParseUint(p.TokenID, 10, 64); err == nil {
-				uTid := uint(tid)
-				tokenID = &uTid
-			}
-		}
-		if p.IsAdmin() {
-			actorRole = "admin"
-		} else if p.HasRole("lead") {
-			actorRole = "lead"
-		} else if len(p.Roles) > 0 {
-			actorRole = p.Roles[0]
-		}
-	}
-
-	changesStr := "{}"
-	if changes != nil {
-		switch v := changes.(type) {
-		case string:
-			if v != "" {
-				changesStr = v
-			}
-		case []byte:
-			if len(v) > 0 {
-				changesStr = string(v)
-			}
-		default:
-			b, err := json.Marshal(v)
-			if err != nil {
-				return fmt.Errorf("marshal audit changes: %w", err)
-			}
-			changesStr = string(b)
+		actorRole = p.PrimaryRole()
+		if p.Source == auth.SourceOAuth {
+			// An OAuth principal's TokenID names the grant's request, not a
+			// personal API token.
+			grantID = p.TokenID
+		} else if tid, err := strconv.ParseUint(p.TokenID, 10, 64); err == nil {
+			parsed := uint(tid)
+			tokenID = &parsed
 		}
 	}
 
 	now := s.clock.Now()
-	event := &AuditEvent{
+	return &AuditEvent{
 		WorkspaceID:   wsID,
 		At:            now,
 		ActorUserID:   actorUID,
@@ -90,21 +78,40 @@ func (s *Service) Record(ctx context.Context, action, targetType string, targetI
 		Action:        action,
 		TargetType:    targetType,
 		TargetID:      targetID,
-		Changes:       changesStr,
+		Changes:       changes,
 		CreatedAt:     now,
 	}
+}
 
-	return s.repo.Record(ctx, event)
+func encodeChanges(changes any) (string, error) {
+	if changes == nil {
+		return "{}", nil
+	}
+	switch v := changes.(type) {
+	case string:
+		if v != "" {
+			return v, nil
+		}
+		return "{}", nil
+	case []byte:
+		if len(v) > 0 {
+			return string(v), nil
+		}
+		return "{}", nil
+	default:
+		b, err := json.Marshal(v)
+		if err != nil {
+			return "", fmt.Errorf("marshal audit changes: %w", err)
+		}
+		return string(b), nil
+	}
 }
 
 // Query retrieves audit events matching filter. Only administrators are authorized.
 func (s *Service) Query(ctx context.Context, filter QueryFilter) ([]AuditEvent, error) {
-	p, ok := auth.PrincipalFrom(ctx)
-	if !ok || p == nil {
-		return nil, authz.ErrUnauthorized
-	}
-	if !p.IsAdmin() {
-		return nil, authz.ErrForbidden
+	p, _ := auth.PrincipalFrom(ctx)
+	if err := authz.CheckViewAudit(p); err != nil {
+		return nil, err
 	}
 
 	if filter.Limit <= 0 {

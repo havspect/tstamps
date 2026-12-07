@@ -19,10 +19,18 @@ Team time tracking in Go: one binary, SQLite, embedded Svelte timeline, REST API
 - A screen with no capture gets one in the same change: call `await shot(page, 'name')` in the test that reaches it.
 - A failed browser test leaves its own screenshot, and CI keeps the directory as the `screenshots` artifact.
 
+## Subagents
+
+- Send recon to a subagent when the answer needs more than one file or a repo-wide search, and keep the summary. Read a file in the main session only when one file settles the question.
+- Keep the main session for decisions. Do not paste file bodies, diffs or full test logs into it.
+
 ## Pull requests
 
+- Do each task on its own branch in `.worktrees/<branch>`, not in the main checkout. Another session can edit the main checkout at the same time, and work from two tasks in one tree cannot be separated cleanly.
+- Commit as you go. Do not leave finished work uncommitted.
+- Open the PR in the same turn the change is done, and remove the worktree once the branch merges.
 - Write the title and body in STE-100 (Simplified Technical English). Use short sentences, one idea per sentence, and simple words. Do not use marketing language.
 - Keep the body short: what changed, why, and how it was tested. Put details in the code, the docs or the commit message.
 - Apply a label that names the scope before you open the PR. Use an existing label when one fits, or add a `scope:<area>` label.
 - If the UI changed, attach a screenshot or a short video of the changed screen.
-- Run the `ponytail-review` skill on the diff before you open the PR. Fix the findings, or list the remaining findings in the PR.
+- Review the diff before you open the PR. Fix the findings, or list the remaining findings in the PR.

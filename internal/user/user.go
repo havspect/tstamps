@@ -132,8 +132,3 @@ type UnitOfWork interface {
 type TimerStopper interface {
 	StopRunningTimer(ctx context.Context, userID uint, note string) error
 }
-
-// Auditor defines the audit recording interface.
-type Auditor interface {
-	Record(ctx context.Context, action, targetType string, targetID uint, changes any) error
-}

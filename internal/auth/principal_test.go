@@ -101,6 +101,30 @@ func TestPrincipal_IsAdmin(t *testing.T) {
 	}
 }
 
+func TestPrincipal_PrimaryRole(t *testing.T) {
+	tests := []struct {
+		name string
+		p    *auth.Principal
+		want string
+	}{
+		{name: "nil principal", p: nil, want: ""},
+		{name: "empty roles", p: &auth.Principal{}, want: ""},
+		{name: "admin", p: &auth.Principal{Roles: []string{auth.RoleAdmin}}, want: auth.RoleAdmin},
+		{name: "admin and lead", p: &auth.Principal{Roles: []string{auth.RoleLead, auth.RoleAdmin}}, want: auth.RoleAdmin},
+		{name: "lead", p: &auth.Principal{Roles: []string{auth.RoleLead}}, want: auth.RoleLead},
+		{name: "member and lead", p: &auth.Principal{Roles: []string{auth.RoleMember, auth.RoleLead}}, want: auth.RoleLead},
+		{name: "member", p: &auth.Principal{Roles: []string{auth.RoleMember}}, want: auth.RoleMember},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.p.PrimaryRole(); got != tc.want {
+				t.Errorf("PrimaryRole() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestContextInjectionAndExtraction(t *testing.T) {
 	t.Run("successful extraction", func(t *testing.T) {
 		p := &auth.Principal{

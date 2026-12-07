@@ -14,6 +14,7 @@ import (
 func TestAuditRepository(t *testing.T) {
 	db := newTestDB(t)
 	repo := NewAuditRepository(db)
+	runner := NewTxRunner(db)
 
 	ctxWs1 := WithWorkspaceID(context.Background(), 1)
 	ctxWs2 := WithWorkspaceID(context.Background(), 2)
@@ -34,7 +35,9 @@ func TestAuditRepository(t *testing.T) {
 		CreatedAt:     now.Add(-10 * time.Minute),
 	}
 
-	if err := repo.Record(ctxWs1, evt1); err != nil {
+	if err := runner.Run(ctxWs1, func(txCtx context.Context) error {
+		return repo.Record(txCtx, evt1)
+	}); err != nil {
 		t.Fatalf("Record evt1 in ws1: %v", err)
 	}
 	if evt1.ID == 0 {
@@ -51,7 +54,9 @@ func TestAuditRepository(t *testing.T) {
 		Changes:     `{"name":"Core Backend"}`,
 		CreatedAt:   now.Add(-5 * time.Minute),
 	}
-	if err := repo.Record(ctxWs1, evt2); err != nil {
+	if err := runner.Run(ctxWs1, func(txCtx context.Context) error {
+		return repo.Record(txCtx, evt2)
+	}); err != nil {
 		t.Fatalf("Record evt2 in ws1: %v", err)
 	}
 
@@ -65,7 +70,9 @@ func TestAuditRepository(t *testing.T) {
 		Changes:     `{"name":"Other"}`,
 		CreatedAt:   now,
 	}
-	if err := repo.Record(ctxWs2, evtWs2); err != nil {
+	if err := runner.Run(ctxWs2, func(txCtx context.Context) error {
+		return repo.Record(txCtx, evtWs2)
+	}); err != nil {
 		t.Fatalf("Record evtWs2 in ws2: %v", err)
 	}
 

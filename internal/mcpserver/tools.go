@@ -102,12 +102,3 @@ type DeleteEntryInput struct {
 type Deleted struct {
 	Deleted bool `json:"deleted" jsonschema:"true once the entry is soft-deleted"`
 }
-
-// nextMonthRange defaults a board to the month that has not happened yet.
-func nextMonthRange(fromStr, toStr string, now time.Time) (time.Time, time.Time, error) {
-	if fromStr == "" && toStr == "" {
-		start := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.UTC)
-		return start, start.AddDate(0, 1, 0), nil
-	}
-	return parseDateRange(fromStr, toStr, "UTC", now)
-}

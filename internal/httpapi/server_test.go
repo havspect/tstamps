@@ -12,7 +12,6 @@ import (
 
 	"github.com/havspect/tstamps/internal/audit"
 	"github.com/havspect/tstamps/internal/auth"
-	"github.com/havspect/tstamps/internal/authz"
 	"github.com/havspect/tstamps/internal/clock"
 	"github.com/havspect/tstamps/internal/entry"
 	"github.com/havspect/tstamps/internal/mcpserver"
@@ -47,14 +46,13 @@ func setupTestServer(t *testing.T) (http.Handler, *Dependencies) {
 	onboardingRepo := gormrepo.NewOnboardingRepository(db)
 	reportSource := gormrepo.NewReportSource(db)
 
-	policy := authz.NewPolicyEngine()
 	auditSvc := audit.New(auditRepo, clk)
 	userSvc := user.New(userRepo, uow, auditSvc, entryRepo, clk)
-	teamSvc := team.New(teamRepo, teamRepo, auditSvc, clk)
-	projectSvc := project.NewService(projectRepo, uow, auditSvc, projectRepo, policy, clk)
-	entrySvc := entry.NewService(entryRepo, uow, auditSvc, entryRepo, policy, clk)
-	reportSvc := report.NewService(reportSource, policy, clk)
-	planSvc := plan.NewService(gormrepo.NewPlanRepository(db), uow, auditSvc, reportSvc, policy, clk)
+	teamSvc := team.New(teamRepo, uow, teamRepo, auditSvc, clk)
+	projectSvc := project.NewService(projectRepo, uow, auditSvc, projectRepo, clk)
+	entrySvc := entry.NewService(entryRepo, uow, auditSvc, entryRepo, clk)
+	reportSvc := report.NewService(reportSource, clk)
+	planSvc := plan.NewService(gormrepo.NewPlanRepository(db), uow, auditSvc, reportSvc, clk)
 	onboardingSvc := onboarding.NewService(onboardingRepo)
 
 	mcpHandler := mcpserver.NewHandler(mcpserver.Services{

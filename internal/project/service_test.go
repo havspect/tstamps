@@ -144,7 +144,6 @@ func newTestService() (*Service, *fakeRepo, *fakeAudit, *fakeTeams) {
 		&fakeUOW{},
 		audit,
 		teams,
-		authz.NewPolicyEngine(),
 		fixedClock{now: testNow},
 	)
 	return svc, repo, audit, teams

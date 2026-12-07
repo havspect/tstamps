@@ -59,6 +59,7 @@ test('homepage introduces the product and links to sign in', async ({ page }) =>
 test('the manual is public at /docs', async ({ page }) => {
   await page.goto('/docs/')
   await expect(page.getByRole('heading', { level: 1, name: 'Tstamps' })).toBeVisible()
+  await shot(page, 'docs')
   await page.getByRole('link', { name: 'CLI reference' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'CLI reference' })).toBeVisible()
   await expect(page.locator('label[data-title="Linux"]').first()).toBeVisible()
@@ -104,15 +105,20 @@ test('login, log an entry, read the report and export CSV', async ({ page }) => 
   await expect(panel).toBeVisible()
   await panel.getByLabel('Note').fill('smoke note')
 
-  // Stay in the past and inside today, so the block is on the current day.
-  const now = Date.now()
+  // Stay inside today and within the server's 5-minute future grace, so the
+  // block renders on today's timeline even right after midnight.
+  const now = new Date()
+  const nowMs = now.getTime()
+  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const start = Math.max(dayStart, nowMs - 90 * 60_000)
+  const end = Math.max(start + 2 * 60_000, Math.min(nowMs, start + 60 * 60_000))
   const local = (ms: number) => {
     const d = new Date(ms)
     const pad = (n: number) => String(n).padStart(2, '0')
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
   }
-  await panel.getByLabel('Start').fill(local(now - 90 * 60_000))
-  await panel.getByLabel('End').fill(local(now - 30 * 60_000))
+  await panel.getByLabel('Start').fill(local(start))
+  await panel.getByLabel('End').fill(local(end))
   await panel.getByRole('button', { name: 'Save' }).click()
 
   const block = page.locator('[aria-label*="smoke note"]')
@@ -221,4 +227,44 @@ test('admin controls bind the custom elements to the forms', async ({ page }) =>
   // The page is only healthy when the grants request succeeds; a failed one shows an error instead.
   await expect(page.getByText('No connected OAuth applications.')).toBeVisible()
   await shot(page, 'tokens')
+})
+
+test('the consent screen names the client and its scopes', async ({ page }) => {
+  const registration = await page.request.post(`${workspace}/api/v1/oauth/register`, {
+    data: {
+      client_name: 'Demo App',
+      redirect_uris: ['http://127.0.0.1:9/callback'],
+      grant_types: ['authorization_code'],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'none',
+    },
+  })
+  expect(registration.ok()).toBeTruthy()
+  const clientId = ((await registration.json()) as { client_id: string }).client_id
+  expect(clientId).toBeTruthy()
+
+  await signIn(page)
+
+  // Discovery advertises /oauth2/authorize; it redirects to the SPA consent route.
+  const query = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: 'http://127.0.0.1:9/callback',
+    response_type: 'code',
+    scope: 'tstamps.read tstamps.write',
+    state: 'e2e-consent',
+    // RFC 7636 appendix B challenge: 43 base64url characters, as PKCE demands.
+    code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+    code_challenge_method: 'S256',
+  })
+  await page.goto(`${workspace}/oauth2/authorize?${query}`)
+
+  await expect(page).toHaveURL(new RegExp(`${workspace}/oauth/authorize\\?`))
+  const landed = new URL(page.url())
+  expect(landed.pathname).toBe(`${workspace}/oauth/authorize`)
+  expect(landed.searchParams.get('client_id')).toBe(clientId)
+  expect(landed.searchParams.get('state')).toBe('e2e-consent')
+
+  await expect(page.getByRole('heading', { name: 'Authorize Application' })).toBeVisible()
+  await expect(page.getByText('Demo App', { exact: true })).toBeVisible()
+  await shot(page, 'oauth-authorize')
 })

@@ -14,7 +14,7 @@ In v1:
 - Users record their own vacations, with partial first and last days; the plan board lowers their capacity for the working time the vacation covers. Leads read their teams' vacations and admins read every vacation ([ADR-0023](./adr/0023-vacation-is-not-an-entry.md)).
 - Admins manage users, teams, memberships, and restore deleted data.
 - Reports per person / project / day or week, plus CSV.
-- A REST API, a CLI, and an MCP server (stdio), all over the same HTTP API.
+- A REST API, a CLI, and an MCP server over stdio and Streamable HTTP, all over the same HTTP API.
 - An operator may host several workspaces on one server, each with its own slug and rows scoped by `workspace_id` ([ADR-0019](./adr/0019-workspaces-share-one-sqlite-file.md)).
 - A server may offer self-service signup: an email owner verifies the address, then creates a workspace and becomes its first admin ([ADR-0014](./adr/0014-self-service-workspace-signup.md)).
 
@@ -85,7 +85,7 @@ Rules the store enforces, with tests:
 - `users.weekly_hours` is `0–168`, defaults to 40, and only an admin changes it.
 - A vacation is an inclusive range of plain dates owned by one user, at most 366 days long, with `start_hours` on its first date and `end_hours` on its last. A one-day vacation uses only `start_hours`. Only Monday-to-Friday time counts: each working day between the edges removes `weekly_hours / 5`, the edges remove their own hours, and the week's capacity is the weekly hours minus those hours, rounded to the nearest hour and never below zero. Edge hours are above zero and at most one working day, in 0.1-hour steps; a weekend edge stores zero. Weekends and public holidays never count. A new range that overlaps an existing one for the same person is `409 vacation-overlap`; the user deletes or re-adds instead of editing. Only the owner adds or deletes; a lead reads their teams' vacations and an admin reads every vacation. A vacation is not an entry and does not appear in a report, CSV, timeline or entry list, and changing one is not an audit event.
 - Availability is a person, one ISO week and `0–168` hours, held in `user_week_hours`. Without a row the person's `users.weekly_hours` applies; a row is stored only when it differs from that default, so writing the default deletes it and a later capacity change still applies. `0` means unavailable, not absent. An override is the week's hours before vacation hours are taken off.
-- Writing availability uses the plan roles: an admin or a lead, under the same person rule as a plan cell (`ActionManagePlan` plus the lead's teams' people or their own row). Each write is audited as `plan.availability`, and a week that has ended in the person's timezone is frozen (`422 plan-week-frozen`).
+- Writing availability uses the plan roles: an admin or a lead, under the same person rule as a plan cell (a lead for their teams' people or their own row, or an admin). Each write is audited as `plan.availability`, and a week that has ended in the person's timezone is frozen (`422 plan-week-frozen`).
 
 Email comparison is case-insensitive; emails are stored lowercased.
 
@@ -231,7 +231,7 @@ Vacations are not in the CLI or the MCP catalogue in this version; the web page 
 
 ## MCP
 
-`tstamps mcp` speaks MCP over stdio and uses the same config and token as the CLI. Tools mirror the API, with read tools annotated read-only:
+MCP reaches a workspace two ways. `tstamps mcp` speaks MCP over stdio and uses the same config and token as the CLI. `/w/{slug}/mcp` serves the same catalogue over Streamable HTTP, authenticated by a personal token or an OAuth access token sent as `Authorization: Bearer`. Tools mirror the API, with read tools annotated read-only:
 
 `whoami`, `list_projects`, `list_entries`, `start_timer`, `stop_timer`, `add_entry`, `update_entry`, `delete_entry`, `report`, `get_plan`, `set_plan`, `seed_plan`, `repeat_plan`, `list_teams`, `list_users` (admin).
 

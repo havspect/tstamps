@@ -264,7 +264,7 @@ func newFixture(now time.Time) *fixture {
 	return &fixture{
 		repo:  repo,
 		audit: audit,
-		svc:   NewService(repo, fakeUOW{}, audit, fakeReports{}, authz.NewPolicyEngine(), fixedClock{now}),
+		svc:   NewService(repo, fakeUOW{}, audit, fakeReports{}, fixedClock{now}),
 	}
 }
 

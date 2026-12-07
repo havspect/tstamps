@@ -31,6 +31,7 @@ type fakeClient struct {
 	audit    []client.AuditEvent
 
 	planIn   client.PlanCellInput
+	planQ    client.PlanQuery
 	seedIn   client.SeedPlanInput
 	repeatIn client.RepeatPlanInput
 
@@ -351,7 +352,8 @@ func TestReadPasswordFallsBackWhenNotATerminal(t *testing.T) {
 	}
 }
 
-func (f *fakeClient) Plan(client.PlanQuery) (*client.PlanBoard, error) {
+func (f *fakeClient) Plan(q client.PlanQuery) (*client.PlanBoard, error) {
+	f.planQ = q
 	return &client.PlanBoard{}, nil
 }
 
@@ -370,6 +372,20 @@ func (f *fakeClient) SeedPlan(in client.SeedPlanInput) (*client.PlanSummary, err
 func (f *fakeClient) RepeatPlan(in client.RepeatPlanInput) (*client.PlanSummary, error) {
 	f.repeatIn = in
 	return &client.PlanSummary{Filled: 1}, nil
+}
+
+// A listing with no dates sends none, so the server's one default decides the
+// board rather than the machine's zone.
+func TestPlanListSendsNoDates(t *testing.T) {
+	f := &fakeClient{me: client.Me{ID: 1}}
+	a, _, errOut := newTestApp(f)
+
+	if code := a.Run([]string{"plan"}); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	if f.planQ.From != "" || f.planQ.To != "" {
+		t.Fatalf("plan query = %+v, want no dates", f.planQ)
+	}
 }
 
 // TestPlanSetParsesAnISOWeek turns "2026-W46" into that week's Monday, which is

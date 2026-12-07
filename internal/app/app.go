@@ -16,7 +16,6 @@ import (
 
 	"github.com/havspect/tstamps/internal/audit"
 	"github.com/havspect/tstamps/internal/auth"
-	"github.com/havspect/tstamps/internal/authz"
 	"github.com/havspect/tstamps/internal/clock"
 	"github.com/havspect/tstamps/internal/config"
 	"github.com/havspect/tstamps/internal/demo"
@@ -106,15 +105,14 @@ func BuildServer(cfg Config) (http.Handler, *gorm.DB, error) {
 	hmacSecret := secretRow.Secret
 
 	// Domain Services
-	policy := authz.NewPolicyEngine()
 	auditSvc := audit.New(auditRepo, clk)
 	userSvc := user.New(userRepo, uow, auditSvc, entryRepo, clk)
-	teamSvc := team.New(teamRepo, teamRepo, auditSvc, clk)
-	projectSvc := project.NewService(projectRepo, uow, auditSvc, projectRepo, policy, clk)
-	entrySvc := entry.NewService(entryRepo, uow, auditSvc, entryRepo, policy, clk)
-	reportSvc := report.NewService(reportSource, policy, clk)
+	teamSvc := team.New(teamRepo, uow, teamRepo, auditSvc, clk)
+	projectSvc := project.NewService(projectRepo, uow, auditSvc, projectRepo, clk)
+	entrySvc := entry.NewService(entryRepo, uow, auditSvc, entryRepo, clk)
+	reportSvc := report.NewService(reportSource, clk)
 	planRepo := gormrepo.NewPlanRepository(db)
-	planSvc := plan.NewService(planRepo, uow, auditSvc, reportSvc, policy, clk)
+	planSvc := plan.NewService(planRepo, uow, auditSvc, reportSvc, clk)
 	onboardingSvc := onboarding.NewService(onboardingRepo)
 	if cfg.EmailAPIKey != "" {
 		endpoint := cfg.EmailAPIURL

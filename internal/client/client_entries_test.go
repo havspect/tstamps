@@ -2,6 +2,8 @@ package client
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -169,8 +171,26 @@ func TestTimerClient(t *testing.T) {
 	if running.EndAt != nil || running.Note != "OAuth" {
 		t.Fatalf("running entry = %+v", running)
 	}
-	if _, err := c.StartTimer(projectID, "UTC", ""); err == nil {
+	_, err = c.StartTimer(projectID, "UTC", "")
+	if err == nil {
 		t.Fatal("second start succeeded, want a 409")
+	}
+	var apiErr *Error
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("second start error = %T (%v), want *Error", err, err)
+	}
+	if apiErr.StatusCode != http.StatusConflict || apiErr.Type != "urn:tstamps:error:timer-already-running" {
+		t.Fatalf("second start error = %+v, want 409 timer-already-running", apiErr)
+	}
+	if apiErr.RunningEntry == nil {
+		t.Fatal("RunningEntry = nil, want running entry on 409")
+	}
+	if apiErr.RunningEntry.ID != running.ID ||
+		apiErr.RunningEntry.ProjectID != projectID ||
+		apiErr.RunningEntry.Note != "OAuth" ||
+		apiErr.RunningEntry.EndAt != nil ||
+		!apiErr.RunningEntry.StartAt.Equal(running.StartAt) {
+		t.Fatalf("RunningEntry = %+v, want %+v", apiErr.RunningEntry, running)
 	}
 	stopped, err := c.StopTimer("done")
 	if err != nil {
