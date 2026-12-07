@@ -590,3 +590,50 @@ func TestHandlerServesPlanTools(t *testing.T) {
 		t.Errorf("board = %+v, want the planned cell", board)
 	}
 }
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return fn(r)
+}
+
+func TestHandlerAcceptsProxiedPublicHostOnLoopback(t *testing.T) {
+	users := &mockUsers{profile: &user.Profile{User: user.User{ID: 1, Email: "ada@example.com", Timezone: "UTC"}}}
+	srv := httptest.NewServer(NewHandler(Services{Users: users}))
+	defer srv.Close()
+
+	httpClient := &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			clone := r.Clone(r.Context())
+			clone.Host = "time.example.com"
+			clone.Header.Set("X-Forwarded-Proto", "https")
+			return http.DefaultTransport.RoundTrip(clone)
+		}),
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cs, err := sdk.NewClient(&sdk.Implementation{Name: "test-client", Version: "1.0"}, nil).
+		Connect(ctx, &sdk.StreamableClientTransport{
+			Endpoint:             srv.URL,
+			HTTPClient:           httpClient,
+			DisableStandaloneSSE: true,
+		}, nil)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = cs.Close() })
+
+	res := call(t, cs, "whoami", nil)
+	if res.IsError {
+		t.Fatalf("whoami failed: %s", toolError(t, res))
+	}
+	var me apitypes.Me
+	raw, _ := json.Marshal(res.StructuredContent)
+	if err := json.Unmarshal(raw, &me); err != nil {
+		t.Fatalf("unmarshal whoami: %v", err)
+	}
+	if me.ID != 1 || me.Email != "ada@example.com" {
+		t.Errorf("whoami = %+v, want user 1 ada@example.com", me)
+	}
+}
