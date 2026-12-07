@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildURL, mergeQuery, split, splitTarget } from './router-url'
+import { buildURL, mergeQuery, safeNext, split, splitTarget } from './router-url'
 
 describe('split', () => {
   it('leaves a plain path without a base', () => {
@@ -69,5 +69,24 @@ describe('buildURL', () => {
   it('accepts a query with or without its question mark', () => {
     expect(buildURL('', '/reports', 'preset=last-week')).toBe('/reports?preset=last-week')
     expect(buildURL('', '/reports', '?preset=last-week')).toBe('/reports?preset=last-week')
+  })
+})
+
+describe('safeNext', () => {
+  it('returns workspace-relative paths with their query string intact', () => {
+    expect(safeNext('?next=%2Foauth%2Fauthorize%3Fclient_id%3Dabc%26state%3D123')).toBe(
+      '/oauth/authorize?client_id=abc&state=123',
+    )
+  })
+
+  it('falls back to /timeline when next is missing or empty', () => {
+    expect(safeNext('')).toBe('/timeline')
+    expect(safeNext('?next=')).toBe('/timeline')
+  })
+
+  it('rejects off-origin, protocol-relative, and non-rooted paths', () => {
+    expect(safeNext('?next=https%3A%2F%2Fevil.example%2Foauth')).toBe('/timeline')
+    expect(safeNext('?next=%2F%2Fevil.example%2Foauth')).toBe('/timeline')
+    expect(safeNext('?next=oauth%2Fauthorize')).toBe('/timeline')
   })
 })

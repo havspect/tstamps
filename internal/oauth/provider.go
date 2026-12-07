@@ -32,7 +32,7 @@ func NewProvider(store Storage, hmacSecret []byte) *Provider {
 	config := &fosite.Config{
 		GlobalSecret:                   hmacSecret,
 		AccessTokenLifespan:            time.Hour,
-		AuthorizeCodeLifespan:          time.Minute,
+		AuthorizeCodeLifespan:          AuthorizeCodeLifespan,
 		RefreshTokenLifespan:           30 * 24 * time.Hour,
 		EnforcePKCE:                    true,
 		EnforcePKCEForPublicClients:    true,

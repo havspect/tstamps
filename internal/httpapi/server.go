@@ -185,6 +185,8 @@ func New(deps Dependencies) http.Handler {
 					return
 				}
 			}
+			s.workspaceNotFound(w, r.URL.Path)
+			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/.well-known/oauth-protected-resource/w/") {
 			slugPrefix := "/.well-known/oauth-protected-resource/w/"
@@ -202,6 +204,14 @@ func New(deps Dependencies) http.Handler {
 					return
 				}
 			}
+			s.workspaceNotFound(w, r.URL.Path)
+			return
+		}
+		if r.URL.Path == "/.well-known/oauth-protected-resource/mcp" || r.URL.Path == "/.well-known/oauth-protected-resource/api/v1/mcp" {
+			r2 := r.Clone(r.Context())
+			r2.URL.Path = "/.well-known/oauth-protected-resource"
+			topMux.ServeHTTP(w, r2)
+			return
 		}
 
 		if r.URL.Path == "/api/v1/workspace" {

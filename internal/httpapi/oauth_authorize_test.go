@@ -11,10 +11,12 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/havspect/tstamps/internal/apitypes"
+	"github.com/havspect/tstamps/internal/oauth"
 	gormrepo "github.com/havspect/tstamps/internal/repository/gorm"
 )
 
@@ -336,5 +338,127 @@ func TestOAuthDiscoveryWithWorkspace(t *testing.T) {
 	}
 	if len(res.AuthorizationServers) != 1 || res.AuthorizationServers[0] != "http://example.com/w/acme" {
 		t.Errorf("authorization_servers = %v, want [http://example.com/w/acme]", res.AuthorizationServers)
+	}
+}
+
+func TestAuthorizeCodeLifespanIsTenMinutes(t *testing.T) {
+	if oauth.AuthorizeCodeLifespan != 10*time.Minute {
+		t.Fatalf("oauth.AuthorizeCodeLifespan = %v, want 10m", oauth.AuthorizeCodeLifespan)
+	}
+}
+
+func TestOriginAuthorizationCodeFlowReachesMCPTool(t *testing.T) {
+	handler, _, _ := setupDeviceTestServer(t)
+
+	regBody := `{"redirect_uris":["http://127.0.0.1/callback"],"client_name":"Origin MCP Client","token_endpoint_auth_method":"none"}`
+	regReq := httptest.NewRequest(http.MethodPost, "/api/v1/oauth/register", strings.NewReader(regBody))
+	regReq.Header.Set("Content-Type", "application/json")
+	regRec := httptest.NewRecorder()
+	handler.ServeHTTP(regRec, regReq)
+	if regRec.Code != http.StatusCreated {
+		t.Fatalf("origin register status = %d, want 201: %s", regRec.Code, regRec.Body.String())
+	}
+	var client registeredOAuthClient
+	if err := json.NewDecoder(regRec.Body).Decode(&client); err != nil {
+		t.Fatalf("decode origin client: %v", err)
+	}
+
+	cookie := loginAdminSession(t, handler)
+	verifier, challenge := pkcePair(t)
+	query := authorizeQuery(client, challenge)
+	approveReq := httptest.NewRequest(http.MethodPost, "/w/acme/api/v1/oauth/authorize?"+query.Encode(), strings.NewReader(`{"approve":true}`))
+	approveReq.Header.Set("Content-Type", "application/json")
+	approveReq.Header.Set("Origin", "http://example.com")
+	approveReq.AddCookie(cookie)
+	approveRec := httptest.NewRecorder()
+	handler.ServeHTTP(approveRec, approveReq)
+	if approveRec.Code != http.StatusOK {
+		t.Fatalf("approve status = %d, want 200: %s", approveRec.Code, approveRec.Body.String())
+	}
+	var approval struct {
+		RedirectTo string `json:"redirect_to"`
+	}
+	if err := json.NewDecoder(approveRec.Body).Decode(&approval); err != nil {
+		t.Fatalf("decode approval: %v", err)
+	}
+	redirected, err := url.Parse(approval.RedirectTo)
+	if err != nil {
+		t.Fatalf("parse redirect_to: %v", err)
+	}
+	code := redirected.Query().Get("code")
+	if code == "" {
+		t.Fatalf("redirect_to = %q, want code", approval.RedirectTo)
+	}
+
+	form := url.Values{
+		"grant_type":    {"authorization_code"},
+		"code":          {code},
+		"redirect_uri":  {"http://127.0.0.1/callback"},
+		"client_id":     {client.ClientID},
+		"code_verifier": {verifier},
+	}
+	tokenReq := httptest.NewRequest(http.MethodPost, "/api/v1/oauth/token", strings.NewReader(form.Encode()))
+	tokenReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	tokenRec := httptest.NewRecorder()
+	handler.ServeHTTP(tokenRec, tokenReq)
+	if tokenRec.Code != http.StatusOK {
+		t.Fatalf("origin token exchange status = %d, want 200: %s", tokenRec.Code, tokenRec.Body.String())
+	}
+	var tokens struct {
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.NewDecoder(tokenRec.Body).Decode(&tokens); err != nil {
+		t.Fatalf("decode token response: %v", err)
+	}
+
+	cs := connectMCP(t, handler, "/mcp", tokens.AccessToken)
+	res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "whoami"})
+	if err != nil {
+		t.Fatalf("CallTool whoami: %v", err)
+	}
+	if res.IsError {
+		t.Fatalf("whoami error: %+v", res.Content)
+	}
+	raw, _ := json.Marshal(res.StructuredContent)
+	var me apitypes.Me
+	if err := json.Unmarshal(raw, &me); err != nil {
+		t.Fatalf("decode whoami: %v", err)
+	}
+	if me.Email != "admin@acme.com" {
+		t.Errorf("whoami email = %q, want admin@acme.com", me.Email)
+	}
+}
+
+func TestWellKnownProtectedResourcePathInsertionAndUnknownWorkspace(t *testing.T) {
+	handler, deps := setupTestServer(t)
+	mcpWorkspace(t, deps)
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/.well-known/oauth-protected-resource/mcp", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("path-insertion status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var res struct {
+		Resource string `json:"resource"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&res); err != nil {
+		t.Fatalf("decode protected resource: %v", err)
+	}
+	if res.Resource != "http://example.com/mcp" {
+		t.Errorf("resource = %q, want http://example.com/mcp", res.Resource)
+	}
+
+	for _, path := range []string{
+		"/.well-known/oauth-protected-resource/w/missing",
+		"/.well-known/oauth-authorization-server/w/missing",
+	} {
+		missRec := httptest.NewRecorder()
+		handler.ServeHTTP(missRec, httptest.NewRequest(http.MethodGet, path, nil))
+		if missRec.Code != http.StatusNotFound {
+			t.Errorf("%s status = %d, want 404: %s", path, missRec.Code, missRec.Body.String())
+		}
+		if ct := missRec.Header().Get("Content-Type"); !strings.Contains(ct, "application/problem+json") {
+			t.Errorf("%s content-type = %q, want application/problem+json", path, ct)
+		}
 	}
 }

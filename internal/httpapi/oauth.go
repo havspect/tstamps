@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -148,21 +149,31 @@ func (s *Server) registerOAuthRoutes(mux *http.ServeMux) {
 	}
 
 	// Register client
-	mux.HandleFunc("POST "+apiPrefix+"/oauth/register", func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("POST "+apiPrefix+"/oauth/register", s.withAccessLog(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		if _, ok := gormrepo.WorkspaceIDFrom(ctx); !ok {
+			ws, ok := s.deviceWorkspace(ctx)
+			if !ok {
+				writeProblem(w, problem(http.StatusBadRequest, urnInvalidInput, "workspace required"))
+				return
+			}
+			ctx = gormrepo.WithWorkspaceID(ctx, ws.ID)
+		}
 		var req oauth.ClientRegistrationRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeProblem(w, problem(http.StatusBadRequest, urnInvalidInput, "invalid request body"))
 			return
 		}
-		resp, err := s.deps.OAuthProvider.RegisterClient(r.Context(), req)
+		resp, err := s.deps.OAuthProvider.RegisterClient(ctx, req)
 		if err != nil {
+			slog.WarnContext(ctx, "oauth register failed", "error", err)
 			writeProblem(w, problem(http.StatusBadRequest, urnInvalidInput, err.Error()))
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(resp)
-	})
+	})))
 
 	handleAuthorizeGet := func(w http.ResponseWriter, r *http.Request) {
 		p, ok := auth.PrincipalFrom(r.Context())
@@ -265,7 +276,7 @@ func (s *Server) registerOAuthRoutes(mux *http.ServeMux) {
 			Username: p.Email,
 			Subject:  fmt.Sprintf("%d", p.UserID),
 			ExpiresAt: map[oauth.TokenType]time.Time{
-				oauth.AuthorizeCode: now.Add(time.Minute),
+				oauth.AuthorizeCode: now.Add(oauth.AuthorizeCodeLifespan),
 				oauth.AccessToken:   now.Add(time.Hour),
 				oauth.RefreshToken:  now.Add(30 * 24 * time.Hour),
 			},
@@ -318,52 +329,87 @@ func (s *Server) registerOAuthRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /oauth/authorize", s.withAccessLog(s.withAuth(http.HandlerFunc(handleAuthorizePost))))
 
 	// Token endpoint
-	mux.HandleFunc("POST "+apiPrefix+"/oauth/token", func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("POST "+apiPrefix+"/oauth/token", s.withAccessLog(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 
 		ctx := r.Context()
-		if _, ok := gormrepo.WorkspaceIDFrom(ctx); !ok && s.deps.DB != nil && r.PostForm.Get("grant_type") == "refresh_token" {
-			sig := s.deps.OAuthProvider.Strategy().RefreshTokenSignature(ctx, r.PostForm.Get("refresh_token"))
-			var rt gormrepo.OAuthRefreshToken
-			if err := s.deps.DB.WithContext(gormrepo.WithBypassTenancy(ctx)).Where("signature_hash = ?", sig).First(&rt).Error; err == nil && rt.WorkspaceID > 0 {
-				ctx = gormrepo.WithWorkspaceID(ctx, rt.WorkspaceID)
-				r = r.WithContext(ctx)
+		if _, ok := gormrepo.WorkspaceIDFrom(ctx); !ok && s.deps.DB != nil {
+			switch r.PostForm.Get("grant_type") {
+			case "refresh_token":
+				sig := s.deps.OAuthProvider.Strategy().RefreshTokenSignature(ctx, r.PostForm.Get("refresh_token"))
+				var rt gormrepo.OAuthRefreshToken
+				if err := s.deps.DB.WithContext(gormrepo.WithBypassTenancy(ctx)).Where("signature_hash = ?", sig).First(&rt).Error; err == nil && rt.WorkspaceID > 0 {
+					ctx = gormrepo.WithWorkspaceID(ctx, rt.WorkspaceID)
+				}
+			case "authorization_code":
+				sig := s.deps.OAuthProvider.Strategy().AuthorizeCodeSignature(ctx, r.PostForm.Get("code"))
+				var code gormrepo.OAuthCode
+				if sig != "" && s.deps.DB.WithContext(gormrepo.WithBypassTenancy(ctx)).Where("signature_hash = ?", sig).First(&code).Error == nil && code.WorkspaceID > 0 {
+					ctx = gormrepo.WithWorkspaceID(ctx, code.WorkspaceID)
+				} else if clientID := r.PostForm.Get("client_id"); clientID != "" {
+					if client, err := s.deps.OAuthProvider.Store().GetClientByID(gormrepo.WithBypassTenancy(ctx), clientID); err == nil && client.WorkspaceID > 0 {
+						ctx = gormrepo.WithWorkspaceID(ctx, client.WorkspaceID)
+					}
+				}
 			}
+			r = r.WithContext(ctx)
 		}
 
 		sess := oauth.NewSession(0, "", "")
 		accessReq, err := s.deps.OAuthProvider.NewAccessRequest(ctx, r, sess)
 		if err != nil {
+			rfcErr := oauth.ErrorToRFC6749Error(err)
+			slog.WarnContext(ctx, "oauth token error",
+				"grant_type", r.PostForm.Get("grant_type"),
+				"client_id", r.PostForm.Get("client_id"),
+				"error", rfcErr.ErrorField,
+				"description", rfcErr.GetDescription(),
+			)
 			s.deps.OAuthProvider.WriteAccessError(ctx, w, accessReq, err)
 			return
 		}
 		resp, err := s.deps.OAuthProvider.NewAccessResponse(ctx, accessReq)
 		if err != nil {
+			rfcErr := oauth.ErrorToRFC6749Error(err)
+			slog.WarnContext(ctx, "oauth token error",
+				"grant_type", r.PostForm.Get("grant_type"),
+				"client_id", r.PostForm.Get("client_id"),
+				"error", rfcErr.ErrorField,
+				"description", rfcErr.GetDescription(),
+			)
 			s.deps.OAuthProvider.WriteAccessError(ctx, w, accessReq, err)
 			return
 		}
 		s.deps.OAuthProvider.WriteAccessResponse(ctx, w, accessReq, resp)
-	})
+	})))
 
 	// Revoke endpoint
-	mux.HandleFunc("POST "+apiPrefix+"/oauth/revoke", func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("POST "+apiPrefix+"/oauth/revoke", s.withAccessLog(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 
-		// The token is the only hint at its workspace, so bind it before fosite reads the token.
 		ctx := r.Context()
 		var tokenUserID uint
 		var tokenClientID string
-		if _, ok := gormrepo.WorkspaceIDFrom(ctx); !ok && s.deps.DB != nil {
+		if s.deps.DB != nil {
 			strategy := s.deps.OAuthProvider.Strategy()
 			token := r.PostForm.Get("token")
+			_, hasWS := gormrepo.WorkspaceIDFrom(ctx)
+			lookupCtx := ctx
+			if !hasWS {
+				lookupCtx = gormrepo.WithBypassTenancy(ctx)
+			}
 			var at gormrepo.OAuthAccessToken
 			var rt gormrepo.OAuthRefreshToken
-			if err := s.deps.DB.WithContext(gormrepo.WithBypassTenancy(ctx)).Where("signature_hash = ?", strategy.AccessTokenSignature(ctx, token)).First(&at).Error; err == nil && at.WorkspaceID > 0 {
-				ctx = gormrepo.WithWorkspaceID(ctx, at.WorkspaceID)
+			if err := s.deps.DB.WithContext(lookupCtx).Where("signature_hash = ?", strategy.AccessTokenSignature(ctx, token)).First(&at).Error; err == nil {
 				tokenUserID, tokenClientID = at.UserID, at.ClientID
-			} else if err := s.deps.DB.WithContext(gormrepo.WithBypassTenancy(ctx)).Where("signature_hash = ?", strategy.RefreshTokenSignature(ctx, token)).First(&rt).Error; err == nil && rt.WorkspaceID > 0 {
-				ctx = gormrepo.WithWorkspaceID(ctx, rt.WorkspaceID)
+				if !hasWS && at.WorkspaceID > 0 {
+					ctx = gormrepo.WithWorkspaceID(ctx, at.WorkspaceID)
+				}
+			} else if err := s.deps.DB.WithContext(lookupCtx).Where("signature_hash = ?", strategy.RefreshTokenSignature(ctx, token)).First(&rt).Error; err == nil {
 				tokenUserID, tokenClientID = rt.UserID, rt.ClientID
+				if !hasWS && rt.WorkspaceID > 0 {
+					ctx = gormrepo.WithWorkspaceID(ctx, rt.WorkspaceID)
+				}
 			}
 			r = r.WithContext(ctx)
 		}
@@ -383,7 +429,7 @@ func (s *Server) registerOAuthRoutes(mux *http.ServeMux) {
 			}
 		}
 		s.deps.OAuthProvider.WriteRevocationResponse(ctx, w, err)
-	})
+	})))
 
 	// Device code endpoints
 	s.registerDeviceCodeRoutes(mux)
