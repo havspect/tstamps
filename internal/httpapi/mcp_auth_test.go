@@ -33,16 +33,26 @@ func resourceMetadataURL(t *testing.T, header string) string {
 
 type bearerRoundTripper struct {
 	token string
+	host  string
+	proto string
 	base  http.RoundTripper
 }
 
 func (rt bearerRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
 	clone := r.Clone(r.Context())
-	clone.Header.Set("Authorization", "Bearer "+rt.token)
+	if rt.token != "" {
+		clone.Header.Set("Authorization", "Bearer "+rt.token)
+	}
+	if rt.host != "" {
+		clone.Host = rt.host
+	}
+	if rt.proto != "" {
+		clone.Header.Set("X-Forwarded-Proto", rt.proto)
+	}
 	return rt.base.RoundTrip(clone)
 }
 
-func connectMCP(t *testing.T, handler http.Handler, path, token string) *sdk.ClientSession {
+func connectMCPWithTransport(t *testing.T, handler http.Handler, path string, rt http.RoundTripper) *sdk.ClientSession {
 	t.Helper()
 
 	srv := httptest.NewServer(handler)
@@ -50,7 +60,7 @@ func connectMCP(t *testing.T, handler http.Handler, path, token string) *sdk.Cli
 
 	transport := &sdk.StreamableClientTransport{
 		Endpoint:             srv.URL + path,
-		HTTPClient:           &http.Client{Transport: bearerRoundTripper{token: token, base: http.DefaultTransport}},
+		HTTPClient:           &http.Client{Transport: rt},
 		DisableStandaloneSSE: true,
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -63,6 +73,14 @@ func connectMCP(t *testing.T, handler http.Handler, path, token string) *sdk.Cli
 	}
 	t.Cleanup(func() { _ = cs.Close() })
 	return cs
+}
+
+func connectMCP(t *testing.T, handler http.Handler, path, token string) *sdk.ClientSession {
+	t.Helper()
+	return connectMCPWithTransport(t, handler, path, bearerRoundTripper{
+		token: token,
+		base:  http.DefaultTransport,
+	})
 }
 
 func mcpWorkspace(t *testing.T, deps *Dependencies) *gormrepo.Workspace {
@@ -218,6 +236,63 @@ func TestMCPPersonalTokenReachesHandler(t *testing.T) {
 	token := strings.TrimPrefix(adminAuth, "Bearer ")
 
 	cs := connectMCP(t, handler, "/w/acme/mcp", token)
+	res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "whoami"})
+	if err != nil {
+		t.Fatalf("CallTool whoami: %v", err)
+	}
+	if res.IsError {
+		t.Fatalf("whoami returned an error: %+v", res.Content)
+	}
+	raw, _ := json.Marshal(res.StructuredContent)
+	var me apitypes.Me
+	if err := json.Unmarshal(raw, &me); err != nil {
+		t.Fatalf("decode whoami: %v", err)
+	}
+	if me.ID != user.ID || me.Email != "admin@acme.com" {
+		t.Errorf("whoami = %+v, want the token's user", me)
+	}
+}
+
+func TestMCPProxiedPublicHostReachesHandler(t *testing.T) {
+	handler, deps := setupTestServer(t)
+	ws := mcpWorkspace(t, deps)
+	user, adminAuth := seedToken(t, deps, ws.ID, "admin@acme.com", true)
+	token := strings.TrimPrefix(adminAuth, "Bearer ")
+
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+
+	anonClient := &http.Client{
+		Transport: bearerRoundTripper{
+			host:  "time.example.com",
+			proto: "https",
+			base:  http.DefaultTransport,
+		},
+	}
+	anonReq, err := http.NewRequest(http.MethodPost, srv.URL+"/w/acme/mcp", strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatalf("new anonymous request: %v", err)
+	}
+	anonReq.Header.Set("Content-Type", "application/json")
+	anonResp, err := anonClient.Do(anonReq)
+	if err != nil {
+		t.Fatalf("anonymous POST /w/acme/mcp: %v", err)
+	}
+	_ = anonResp.Body.Close()
+	if anonResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("anonymous status = %d, want 401", anonResp.StatusCode)
+	}
+	wantChallenge := `Bearer resource_metadata="https://time.example.com/.well-known/oauth-protected-resource/w/acme", scope="tstamps.read tstamps.write"`
+	if got := anonResp.Header.Get("WWW-Authenticate"); got != wantChallenge {
+		t.Fatalf("WWW-Authenticate = %q, want %q", got, wantChallenge)
+	}
+
+	cs := connectMCPWithTransport(t, handler, "/w/acme/mcp", bearerRoundTripper{
+		token: token,
+		host:  "time.example.com",
+		proto: "https",
+		base:  http.DefaultTransport,
+	})
 	res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "whoami"})
 	if err != nil {
 		t.Fatalf("CallTool whoami: %v", err)

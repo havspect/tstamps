@@ -72,10 +72,20 @@ func NewServer(api API) *sdk.Server {
 // NewHandler returns an HTTP handler for streamable MCP over HTTP, serving the
 // workspace's own services. Each request carries the workspace and the caller
 // in its context, so each request gets its own adapter.
+//
+// DisableLocalhostProtection is enabled because production binds 127.0.0.1
+// behind a TLS-terminating reverse proxy (Caddy) that forwards the public
+// Host header; without it the SDK's DNS-rebinding check rejects every proxied
+// request with 403. This is safe because httpapi gates /mcp behind withAuth and
+// withMCPChallenge (anonymous requests get 401) and enforces sameOrigin on
+// cookie-authenticated mutations.
 func NewHandler(svc Services) http.Handler {
 	return sdk.NewStreamableHTTPHandler(func(req *http.Request) *sdk.Server {
 		return NewServer(newServicesAPI(req.Context(), svc))
-	}, &sdk.StreamableHTTPOptions{Stateless: true})
+	}, &sdk.StreamableHTTPOptions{
+		Stateless:                  true,
+		DisableLocalhostProtection: true,
+	})
 }
 
 // ServeStdio runs the server over stdin and stdout until the client closes the pipe.
