@@ -4,6 +4,7 @@
   // The shell owns the toast host, so its element definition belongs here.
   import '@awesome.me/webawesome/dist/components/toast/toast.js'
   import { router } from './lib/router.svelte'
+  import { safeNext } from './lib/router-url'
   import { session } from './lib/session.svelte'
   import { notify } from './lib/toast'
   import { demo } from './lib/demo'
@@ -149,7 +150,9 @@
       router.navigate('/timeline', { replace: true })
     } else if (path === '/reports' && !user.is_admin && !leads) {
       router.navigate('/timeline', { replace: true })
-    } else if (path === '/login' || path === '/password' || (path === '/' && router.hosted)) {
+    } else if (path === '/login') {
+      router.navigate(safeNext(router.search), { replace: true })
+    } else if (path === '/password' || (path === '/' && router.hosted)) {
       router.navigate('/timeline', { replace: true })
     }
   })

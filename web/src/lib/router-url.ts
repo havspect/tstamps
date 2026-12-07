@@ -42,3 +42,13 @@ export function buildURL(base: string, path: string, query: URLSearchParams | st
   const search = raw === '' || raw === '?' ? '' : raw.startsWith('?') ? raw : `?${raw}`
   return `${base}${path}${search}`
 }
+
+// safeNext reads the post-login destination from a query string. Only
+// workspace-relative paths are accepted so login never redirects off-origin.
+export function safeNext(search: string, fallback = '/timeline'): string {
+  const next = new URLSearchParams(search).get('next')
+  if (next && next.startsWith('/') && !next.startsWith('//')) {
+    return next
+  }
+  return fallback
+}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { session } from '../lib/session.svelte'
   import { router } from '../lib/router.svelte'
+  import { safeNext } from '../lib/router-url'
   import { demo } from '../lib/demo'
   import Button from '../lib/ui/Button.svelte'
   import Input from '../lib/ui/Input.svelte'
@@ -14,15 +15,10 @@
     event.preventDefault()
     error = ''
     pending = true
+    const next = safeNext(router.search)
     try {
       await session.login(email, password)
-      const params = new URLSearchParams(router.search)
-      const next = params.get('next')
-      if (next && next.startsWith('/') && !next.startsWith('//')) {
-        router.navigate(next, { replace: true })
-      } else {
-        router.navigate('/timeline', { replace: true })
-      }
+      router.navigate(next, { replace: true })
     } catch (err) {
       error = err instanceof Error ? err.message : String(err)
     } finally {

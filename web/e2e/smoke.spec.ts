@@ -268,3 +268,44 @@ test('the consent screen names the client and its scopes', async ({ page }) => {
   await expect(page.getByText('Demo App', { exact: true })).toBeVisible()
   await shot(page, 'oauth-authorize')
 })
+
+test('an unauthenticated oauth2 authorize request returns to consent after login', async ({ page }) => {
+  const registration = await page.request.post(`${workspace}/api/v1/oauth/register`, {
+    data: {
+      client_name: 'Unauth OAuth App',
+      redirect_uris: ['http://127.0.0.1:9/callback'],
+      grant_types: ['authorization_code'],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'none',
+    },
+  })
+  expect(registration.ok()).toBeTruthy()
+  const clientId = ((await registration.json()) as { client_id: string }).client_id
+  expect(clientId).toBeTruthy()
+
+  const query = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: 'http://127.0.0.1:9/callback',
+    response_type: 'code',
+    scope: 'tstamps.read tstamps.write',
+    state: 'e2e-login-next',
+    code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+    code_challenge_method: 'S256',
+  })
+  await page.goto(`${workspace}/oauth2/authorize?${query}`)
+
+  await expect(page).toHaveURL(new RegExp(`${workspace}/login\\?next=`))
+  await page.getByLabel('Email').fill('admin@example.com')
+  await page.getByLabel('Password').fill(state.password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+
+  await expect(page).toHaveURL(new RegExp(`${workspace}/oauth/authorize\\?`))
+  const landed = new URL(page.url())
+  expect(landed.pathname).toBe(`${workspace}/oauth/authorize`)
+  expect(landed.searchParams.get('client_id')).toBe(clientId)
+  expect(landed.searchParams.get('state')).toBe('e2e-login-next')
+
+  await expect(page.getByRole('heading', { name: 'Authorize Application' })).toBeVisible()
+  await expect(page.getByText('Unauth OAuth App', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible()
+})

@@ -96,3 +96,30 @@ func TestRevokeRefreshTokenStopsRefreshGrant(t *testing.T) {
 		t.Fatalf("refresh after revoke status = %d, want 400: %s", refreshRec.Code, refreshRec.Body.String())
 	}
 }
+
+func TestWorkspaceRevokeCascadesToDelegatedToken(t *testing.T) {
+	handler, _, adminAuth := setupDeviceTestServer(t)
+	tok := deviceOAuthToken(t, handler, adminAuth)
+	minted := mintDelegatedToken(t, handler, tok.AccessToken)
+
+	form := url.Values{
+		"token":           {tok.AccessToken},
+		"token_type_hint": {"access_token"},
+		"client_id":       {"tstamps-cli"},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/w/acme/api/v1/oauth/revoke", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("workspace revoke status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	mintedReq := httptest.NewRequest(http.MethodGet, "/w/acme/api/v1/me", nil)
+	mintedReq.Header.Set("Authorization", "Bearer "+minted)
+	mintedRec := httptest.NewRecorder()
+	handler.ServeHTTP(mintedRec, mintedReq)
+	if mintedRec.Code != http.StatusUnauthorized {
+		t.Fatalf("delegated token after workspace revoke status = %d, want 401: %s", mintedRec.Code, mintedRec.Body.String())
+	}
+}

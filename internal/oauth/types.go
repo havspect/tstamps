@@ -27,6 +27,10 @@ const (
 	RefreshToken  = fosite.RefreshToken
 )
 
+// AuthorizeCodeLifespan is how long an authorization code stays valid for
+// exchange. Ten minutes matches RFC 6749 §4.1.2 and covers manual callback flows.
+const AuthorizeCodeLifespan = 10 * time.Minute
+
 // Fosite type aliases to prevent Ory Fosite types from leaking outside internal/oauth
 type (
 	TokenType          = fosite.TokenType
@@ -85,7 +89,7 @@ func NewSession(userID uint, username, subject string) *OAuthSession {
 		Username: username,
 		Subject:  subject,
 		ExpiresAt: map[fosite.TokenType]time.Time{
-			fosite.AuthorizeCode: now.Add(time.Minute),
+			fosite.AuthorizeCode: now.Add(AuthorizeCodeLifespan),
 			fosite.AccessToken:   now.Add(time.Hour),
 			fosite.RefreshToken:  now.Add(30 * 24 * time.Hour),
 		},
