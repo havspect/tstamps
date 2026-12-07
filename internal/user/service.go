@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/havspect/tstamps/internal/audit"
 	"github.com/havspect/tstamps/internal/auth"
 	"github.com/havspect/tstamps/internal/authz"
 	"github.com/havspect/tstamps/internal/clock"
@@ -14,13 +15,13 @@ import (
 type Service struct {
 	repo         Repository
 	uow          UnitOfWork
-	auditor      Auditor
+	auditor      audit.Recorder
 	timerStopper TimerStopper
 	clock        clock.Clock
 }
 
 // New creates a new user Service.
-func New(repo Repository, uow UnitOfWork, auditor Auditor, stopper TimerStopper, clk clock.Clock) *Service {
+func New(repo Repository, uow UnitOfWork, auditor audit.Recorder, stopper TimerStopper, clk clock.Clock) *Service {
 	if clk == nil {
 		clk = clock.System{}
 	}
@@ -107,14 +108,16 @@ func (s *Service) CreateUser(ctx context.Context, in CreateInput) (*User, string
 		UpdatedAt:          now,
 	}
 
-	if err := s.repo.Create(ctx, u); err != nil {
-		return nil, "", err
-	}
-
-	if s.auditor != nil {
-		_ = s.auditor.Record(ctx, "user.create", "user", u.ID, map[string]any{
+	err = s.uow.Run(ctx, func(txCtx context.Context) error {
+		if err := s.repo.Create(txCtx, u); err != nil {
+			return err
+		}
+		return s.auditor.Record(txCtx, "user.create", "user", u.ID, map[string]any{
 			"after": auditFields(u),
 		})
+	})
+	if err != nil {
+		return nil, "", err
 	}
 
 	return u, password, nil
@@ -129,8 +132,8 @@ func (s *Service) UpdateUser(ctx context.Context, in UpdateInput) (*User, error)
 	}
 
 	var result *User
-	err := s.uow.Run(ctx, func(ctx context.Context) error {
-		before, err := s.repo.GetByID(ctx, in.ID)
+	err := s.uow.Run(ctx, func(txCtx context.Context) error {
+		before, err := s.repo.GetByID(txCtx, in.ID)
 		if err != nil {
 			return err
 		}
@@ -165,7 +168,7 @@ func (s *Service) UpdateUser(ctx context.Context, in UpdateInput) (*User, error)
 
 		// Enforce invariant: cannot demote or deactivate the last active admin
 		if before.IsAdmin && before.Active && (!after.IsAdmin || !after.Active) {
-			count, err := s.repo.CountActiveAdmins(ctx)
+			count, err := s.repo.CountActiveAdmins(txCtx)
 			if err != nil {
 				return err
 			}
@@ -177,28 +180,28 @@ func (s *Service) UpdateUser(ctx context.Context, in UpdateInput) (*User, error)
 		// Handle deactivation cascades
 		if before.Active && !after.Active {
 			if s.timerStopper != nil {
-				if err := s.timerStopper.StopRunningTimer(ctx, in.ID, "stopped on deactivation"); err != nil {
+				if err := s.timerStopper.StopRunningTimer(txCtx, in.ID, "stopped on deactivation"); err != nil {
 					return err
 				}
 			}
-			if err := s.repo.RevokeAllOAuthTokens(ctx, in.ID); err != nil {
+			if err := s.repo.RevokeAllOAuthTokens(txCtx, in.ID); err != nil {
 				return err
 			}
-			if err := s.repo.RevokeAllAPITokens(ctx, in.ID); err != nil {
+			if err := s.repo.RevokeAllAPITokens(txCtx, in.ID); err != nil {
 				return err
 			}
 		}
 
 		after.UpdatedAt = s.clock.Now()
-		if err := s.repo.Update(ctx, &after); err != nil {
+		if err := s.repo.Update(txCtx, &after); err != nil {
 			return err
 		}
 
-		if s.auditor != nil {
-			_ = s.auditor.Record(ctx, "user.update", "user", in.ID, map[string]any{
-				"before": auditFields(before),
-				"after":  auditFields(&after),
-			})
+		if err := s.auditor.Record(txCtx, "user.update", "user", in.ID, map[string]any{
+			"before": auditFields(before),
+			"after":  auditFields(&after),
+		}); err != nil {
+			return err
 		}
 
 		result = &after
@@ -219,8 +222,8 @@ func (s *Service) ResetPassword(ctx context.Context, id uint) (string, error) {
 	}
 
 	var newPassword string
-	err := s.uow.Run(ctx, func(ctx context.Context) error {
-		u, err := s.repo.GetByID(ctx, id)
+	err := s.uow.Run(ctx, func(txCtx context.Context) error {
+		u, err := s.repo.GetByID(txCtx, id)
 		if err != nil {
 			return err
 		}
@@ -240,26 +243,26 @@ func (s *Service) ResetPassword(ctx context.Context, id uint) (string, error) {
 		u.MustChangePassword = true
 		u.UpdatedAt = s.clock.Now()
 
-		if err := s.repo.Update(ctx, u); err != nil {
+		if err := s.repo.Update(txCtx, u); err != nil {
 			return err
 		}
 
-		if err := s.repo.DeleteUserSessionsExcept(ctx, id, ""); err != nil {
+		if err := s.repo.DeleteUserSessionsExcept(txCtx, id, ""); err != nil {
 			return err
 		}
 
-		if err := s.repo.RevokeAllOAuthTokens(ctx, id); err != nil {
+		if err := s.repo.RevokeAllOAuthTokens(txCtx, id); err != nil {
 			return err
 		}
 
-		if err := s.repo.RevokeAllAPITokens(ctx, id); err != nil {
+		if err := s.repo.RevokeAllAPITokens(txCtx, id); err != nil {
 			return err
 		}
 
-		if s.auditor != nil {
-			_ = s.auditor.Record(ctx, "user.password.reset", "user", id, map[string]any{
-				"before": before,
-			})
+		if err := s.auditor.Record(txCtx, "user.password.reset", "user", id, map[string]any{
+			"before": before,
+		}); err != nil {
+			return err
 		}
 
 		return nil
@@ -278,8 +281,8 @@ func (s *Service) ChangeOwnPassword(ctx context.Context, currentPass, newPass st
 		return err
 	}
 
-	return s.uow.Run(ctx, func(ctx context.Context) error {
-		u, err := s.repo.GetByID(ctx, p.UserID)
+	return s.uow.Run(ctx, func(txCtx context.Context) error {
+		u, err := s.repo.GetByID(txCtx, p.UserID)
 		if err != nil {
 			return err
 		}
@@ -301,26 +304,26 @@ func (s *Service) ChangeOwnPassword(ctx context.Context, currentPass, newPass st
 		u.MustChangePassword = false
 		u.UpdatedAt = s.clock.Now()
 
-		if err := s.repo.Update(ctx, u); err != nil {
+		if err := s.repo.Update(txCtx, u); err != nil {
 			return err
 		}
 
-		if err := s.repo.DeleteUserSessionsExcept(ctx, u.ID, p.TokenID); err != nil {
+		if err := s.repo.DeleteUserSessionsExcept(txCtx, u.ID, p.TokenID); err != nil {
 			return err
 		}
 
-		if err := s.repo.RevokeAllOAuthTokens(ctx, u.ID); err != nil {
+		if err := s.repo.RevokeAllOAuthTokens(txCtx, u.ID); err != nil {
 			return err
 		}
 
-		if err := s.repo.RevokeAllAPITokens(ctx, u.ID); err != nil {
+		if err := s.repo.RevokeAllAPITokens(txCtx, u.ID); err != nil {
 			return err
 		}
 
-		if s.auditor != nil {
-			_ = s.auditor.Record(ctx, "user.password.change", "user", u.ID, map[string]any{
-				"after": auditFields(u),
-			})
+		if err := s.auditor.Record(txCtx, "user.password.change", "user", u.ID, map[string]any{
+			"after": auditFields(u),
+		}); err != nil {
+			return err
 		}
 
 		return nil
@@ -400,14 +403,15 @@ func (s *Service) CreatePersonalToken(ctx context.Context, name string) (*APITok
 		CreatedAt:   now,
 	}
 
-	if err := s.repo.CreateAPIToken(ctx, t); err != nil {
-		return nil, "", err
-	}
-
-	if s.auditor != nil {
-		_ = s.auditor.Record(ctx, "token.create", "token", t.ID, map[string]any{
+	if err := s.uow.Run(ctx, func(txCtx context.Context) error {
+		if err := s.repo.CreateAPIToken(txCtx, t); err != nil {
+			return err
+		}
+		return s.auditor.Record(txCtx, "token.create", "token", t.ID, map[string]any{
 			"name": name,
 		})
+	}); err != nil {
+		return nil, "", err
 	}
 
 	return t, token, nil
@@ -420,15 +424,12 @@ func (s *Service) RevokePersonalToken(ctx context.Context, id uint) error {
 		return err
 	}
 
-	if err := s.repo.RevokeAPIToken(ctx, id, p.UserID); err != nil {
-		return err
-	}
-
-	if s.auditor != nil {
-		_ = s.auditor.Record(ctx, "token.revoke", "token", id, nil)
-	}
-
-	return nil
+	return s.uow.Run(ctx, func(txCtx context.Context) error {
+		if err := s.repo.RevokeAPIToken(txCtx, id, p.UserID); err != nil {
+			return err
+		}
+		return s.auditor.Record(txCtx, "token.revoke", "token", id, nil)
+	})
 }
 
 // ListPersonalTokens returns all personal API tokens for the current user.

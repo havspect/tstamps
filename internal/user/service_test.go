@@ -469,7 +469,7 @@ func TestChangeOwnPassword(t *testing.T) {
 
 	t.Run("a failed write revokes nothing", func(t *testing.T) {
 		failRepo := newMockRepo()
-		failSvc := user.New(failRepo, mockUoW{}, nil, nil, mockClock{now: now})
+		failSvc := user.New(failRepo, mockUoW{}, &mockAuditor{}, nil, mockClock{now: now})
 		target, targetPass, err := failSvc.CreateUser(adminCtx(), user.CreateInput{
 			Email: "atomic@example.com",
 			Name:  "Atomic User",
@@ -497,7 +497,7 @@ func TestChangeOwnPassword(t *testing.T) {
 func TestProfileAndList(t *testing.T) {
 	now := time.Now()
 	repo := newMockRepo()
-	svc := user.New(repo, mockUoW{}, nil, nil, mockClock{now: now})
+	svc := user.New(repo, mockUoW{}, &mockAuditor{}, nil, mockClock{now: now})
 
 	u, _, _ := svc.CreateUser(adminCtx(), user.CreateInput{
 		Email: "profile@example.com",

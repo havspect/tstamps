@@ -88,6 +88,39 @@ func TestRecord(t *testing.T) {
 		}
 	})
 
+	t.Run("with oauth grant", func(t *testing.T) {
+		repo.recorded = nil
+		p := &auth.Principal{
+			WorkspaceID: 10,
+			UserID:      42,
+			Roles:       []string{"admin", "member"},
+			ClientID:    "mcp-client",
+			TokenID:     "grant-7f3a",
+			Source:      auth.SourceOAuth,
+		}
+		ctx := auth.WithPrincipal(context.Background(), p)
+
+		if err := svc.Record(ctx, "project.create", "project", 101, nil); err != nil {
+			t.Fatalf("Record failed: %v", err)
+		}
+		if len(repo.recorded) != 1 {
+			t.Fatalf("expected 1 recorded event, got %d", len(repo.recorded))
+		}
+		evt := repo.recorded[0]
+		if evt.ActorGrantID != "grant-7f3a" {
+			t.Errorf("expected ActorGrantID='grant-7f3a', got %q", evt.ActorGrantID)
+		}
+		if evt.ActorTokenID != nil {
+			t.Errorf("expected no personal token id for an oauth grant, got %v", *evt.ActorTokenID)
+		}
+		if evt.ActorRole != "admin" {
+			t.Errorf("expected the role used, got %q", evt.ActorRole)
+		}
+		if !evt.At.Equal(now) {
+			t.Errorf("expected the injected clock time %v, got %v", now, evt.At)
+		}
+	})
+
 	t.Run("without principal", func(t *testing.T) {
 		repo.recorded = nil
 		err := svc.Record(context.Background(), "system.cleanup", "system", 0, nil)

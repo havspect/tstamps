@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/havspect/tstamps/internal/audit"
 	"github.com/havspect/tstamps/internal/auth"
 	"github.com/havspect/tstamps/internal/authz"
 	"github.com/havspect/tstamps/internal/clock"
@@ -14,7 +15,7 @@ import (
 type Service struct {
 	repo     Repository
 	uow      UnitOfWork
-	audit    AuditRecorder
+	audit    audit.Recorder
 	projects ProjectChecker
 	clock    clock.Clock
 }
@@ -23,7 +24,7 @@ type Service struct {
 func NewService(
 	repo Repository,
 	uow UnitOfWork,
-	audit AuditRecorder,
+	audit audit.Recorder,
 	projects ProjectChecker,
 	clk clock.Clock,
 ) *Service {
@@ -231,13 +232,11 @@ func (s *Service) RestoreEntry(ctx context.Context, id uint) (*Entry, error) {
 			return err
 		}
 
-		if s.audit != nil {
-			if err := s.audit.Record(txCtx, "entry.restore", "entry", id, map[string]any{
-				"before": before.AuditFields(),
-				"after":  after.AuditFields(),
-			}); err != nil {
-				return err
-			}
+		if err := s.audit.Record(txCtx, "entry.restore", "entry", id, map[string]any{
+			"before": before.AuditFields(),
+			"after":  after.AuditFields(),
+		}); err != nil {
+			return err
 		}
 
 		restored = after

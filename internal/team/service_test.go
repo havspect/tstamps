@@ -101,6 +101,12 @@ func (a *mockArchiver) ArchiveProjectsByTeam(ctx context.Context, teamID uint, a
 	return nil
 }
 
+type mockUoW struct{}
+
+func (mockUoW) Run(ctx context.Context, fn func(ctx context.Context) error) error {
+	return fn(ctx)
+}
+
 type mockAuditor struct {
 	events []string
 }
@@ -139,7 +145,7 @@ func TestCreateTeam(t *testing.T) {
 	now := time.Now()
 	repo := newMockRepo()
 	auditor := &mockAuditor{}
-	svc := team.New(repo, nil, auditor, mockClock{now: now})
+	svc := team.New(repo, mockUoW{}, nil, auditor, mockClock{now: now})
 
 	t.Run("admin authorization and validation", func(t *testing.T) {
 		// Unauthorized without principal
@@ -176,7 +182,7 @@ func TestRenameTeam(t *testing.T) {
 	now := time.Now()
 	repo := newMockRepo()
 	auditor := &mockAuditor{}
-	svc := team.New(repo, nil, auditor, mockClock{now: now})
+	svc := team.New(repo, mockUoW{}, nil, auditor, mockClock{now: now})
 
 	created, _ := svc.CreateTeam(adminCtx(), "Core")
 
@@ -208,7 +214,7 @@ func TestArchiveTeam(t *testing.T) {
 	repo := newMockRepo()
 	archiver := &mockArchiver{}
 	auditor := &mockAuditor{}
-	svc := team.New(repo, archiver, auditor, mockClock{now: now})
+	svc := team.New(repo, mockUoW{}, archiver, auditor, mockClock{now: now})
 
 	created, _ := svc.CreateTeam(adminCtx(), "Operations")
 
@@ -245,7 +251,7 @@ func TestReplaceMembers(t *testing.T) {
 	now := time.Now()
 	repo := newMockRepo()
 	auditor := &mockAuditor{}
-	svc := team.New(repo, nil, auditor, mockClock{now: now})
+	svc := team.New(repo, mockUoW{}, nil, auditor, mockClock{now: now})
 
 	created, _ := svc.CreateTeam(adminCtx(), "Security")
 
@@ -297,7 +303,7 @@ func TestReplaceMembers(t *testing.T) {
 func TestListAndGetByID(t *testing.T) {
 	now := time.Now()
 	repo := newMockRepo()
-	svc := team.New(repo, nil, nil, mockClock{now: now})
+	svc := team.New(repo, mockUoW{}, nil, &mockAuditor{}, mockClock{now: now})
 
 	t1, _ := svc.CreateTeam(adminCtx(), "Frontend")
 	t2, _ := svc.CreateTeam(adminCtx(), "Backend")
