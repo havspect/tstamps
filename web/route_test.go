@@ -125,6 +125,7 @@ func TestHostedHandlerMarksOnlyTheShell(t *testing.T) {
 func TestHandlerReplacesOriginInIndex(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = "127.0.0.1:12345"
 	req.Host = "time.example.com"
 	req.Header.Set("X-Forwarded-Proto", "https")
 
@@ -138,6 +139,19 @@ func TestHandlerReplacesOriginInIndex(t *testing.T) {
 	}
 	if !strings.Contains(body, `content="https://time.example.com/screenshots/timeline.webp"`) {
 		t.Fatalf("og:image content not replaced: %s", body)
+	}
+
+	// Untrusted non-loopback peer cannot spoof X-Forwarded-Proto.
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = "192.0.2.1:12345"
+	req.Host = "time.example.com"
+	req.Header.Set("X-Forwarded-Proto", "https")
+
+	handler(shellFS(), false).ServeHTTP(rec, req)
+	body = rec.Body.String()
+	if !strings.Contains(body, `<link rel="canonical" href="http://time.example.com/"`) {
+		t.Fatalf("untrusted X-Forwarded-Proto was accepted: %s", body)
 	}
 }
 

@@ -54,9 +54,9 @@ Nothing in the workspace is hard-deleted. Restoring needs no backup.
 
 ## Audit log
 
-An audit event records a change where your authority over the record came from a role: an admin acting on the workspace, or a lead acting on their team's projects. A person editing their own entry writes nothing. That is the product working as designed, not a privilege being spent.
+An audit event records a change where your authority over the record came from a role — an admin acting on the workspace, or a lead acting on their team's projects — or a self-service credential change (changing your own password, or creating or revoking your personal API tokens). A person editing their own entry writes nothing. That is the product working as designed, not a privilege being spent.
 
-Each event keeps who acted and the role they used (`admin` or `lead`), when, the record it touched (`project` `7`), the action name (`project.archive`), and the audited fields before and after. Password and token hashes never appear; a password reset records that it happened. One change can write several events: archiving a team writes one `project.archive` per archived project, and deactivating a person writes the `entry.stop` that ends their running entry.
+Each event keeps who acted and the role they used (`admin`, `lead`, or `member` for a person's own credential changes), when, the record it touched (`project` `7`), the action name (`project.archive`), and the audited fields before and after. Password hashes and raw token secrets never appear; a password change or reset records that it happened. One change can write several events: archiving a team writes one `project.archive` per archived project, and deactivating a person writes the `entry.stop` that ends their running entry.
 
 Read it as an admin, newest first:
 

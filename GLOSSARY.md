@@ -187,7 +187,7 @@ An entry removed from all lists and totals but kept in storage. Only an admin re
 _Avoid_: archived entry, voided entry
 
 **Audit event**:
-A record of one change made by a user whose authority over the target comes from a role, not from ownership: an admin, or a lead acting on their team's projects. A user changing their own entry is not an audit event.
+A record of one change made by a user whose authority over the target comes from a role — an admin, or a lead acting on their team's projects — or a self-service credential change (own password change, personal API token create and revoke). A user changing their own entry or vacation is not an audit event.
 _Avoid_: history, changelog, activity, version
 
 **Audit log**:

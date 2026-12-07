@@ -194,24 +194,45 @@ func (mockUoW) Run(ctx context.Context, fn func(ctx context.Context) error) erro
 	return fn(ctx)
 }
 
+type recordedAuditEvent struct {
+	action     string
+	targetType string
+	targetID   uint
+	changes    any
+}
+
 type mockAuditor struct {
-	events []string
+	events   []string
+	recorded []recordedAuditEvent
 }
 
 func (a *mockAuditor) Record(ctx context.Context, action, targetType string, targetID uint, changes any) error {
 	a.events = append(a.events, action)
+	a.recorded = append(a.recorded, recordedAuditEvent{
+		action:     action,
+		targetType: targetType,
+		targetID:   targetID,
+		changes:    changes,
+	})
 	return nil
 }
 
 type mockTimerStopper struct {
 	stoppedUsers []uint
 	stoppedNotes []string
+	running      map[uint]*user.StoppedEntry
 }
 
-func (s *mockTimerStopper) StopRunningTimer(ctx context.Context, userID uint, note string) error {
+func (s *mockTimerStopper) StopRunningTimer(ctx context.Context, userID uint, at time.Time, note string) (*user.StoppedEntry, error) {
 	s.stoppedUsers = append(s.stoppedUsers, userID)
 	s.stoppedNotes = append(s.stoppedNotes, note)
-	return nil
+	if s.running != nil {
+		if entry, ok := s.running[userID]; ok {
+			delete(s.running, userID)
+			return entry, nil
+		}
+	}
+	return nil, nil
 }
 
 func adminCtx() context.Context {
@@ -345,6 +366,21 @@ func TestUpdateUser(t *testing.T) {
 	})
 
 	t.Run("deactivation cascades to timer stopper and oauth revocation", func(t *testing.T) {
+		stopper.running = map[uint]*user.StoppedEntry{
+			u2.ID: {
+				ID:          77,
+				WorkspaceID: 1,
+				UserID:      u2.ID,
+				ProjectID:   5,
+				StartAt:     now.Add(-time.Hour),
+				Timezone:    "UTC",
+				Note:        "working",
+				CreatedAt:   now.Add(-time.Hour),
+				UpdatedAt:   now.Add(-time.Hour),
+			},
+		}
+		beforeLen := len(auditor.recorded)
+
 		isActive := false
 		updated, err := svc.UpdateUser(adminCtx(), user.UpdateInput{
 			ID:     u2.ID,
@@ -365,8 +401,42 @@ func TestUpdateUser(t *testing.T) {
 		if len(repo.revokedOAuthUsers) != 1 || repo.revokedOAuthUsers[0] != u2.ID {
 			t.Errorf("expected OAuth tokens revoked for user %d, got %v", u2.ID, repo.revokedOAuthUsers)
 		}
-		if auditor.events[len(auditor.events)-1] != "user.update" {
-			t.Errorf("expected user.update audit, got %v", auditor.events)
+		got := auditor.recorded[beforeLen:]
+		if len(got) != 2 || got[0].action != "user.update" || got[1].action != "entry.stop" {
+			t.Fatalf("expected user.update and entry.stop, got %+v", got)
+		}
+		stopEv := got[1]
+		if stopEv.targetType != "entry" || stopEv.targetID != 77 {
+			t.Errorf("entry.stop target = %s/%d, want entry/77", stopEv.targetType, stopEv.targetID)
+		}
+		changes := stopEv.changes.(map[string]any)
+		beforeMap := changes["before"].(map[string]any)
+		afterMap := changes["after"].(map[string]any)
+		if beforeMap["end_at"].(*time.Time) != nil {
+			t.Errorf("expected before end_at=nil, got %v", beforeMap["end_at"])
+		}
+		if afterMap["end_at"].(*time.Time) == nil || afterMap["note"] != "stopped on deactivation" {
+			t.Errorf("unexpected after map: %+v", afterMap)
+		}
+	})
+
+	t.Run("deactivation without running entry emits only user.update", func(t *testing.T) {
+		u3, _, _ := svc.CreateUser(adminCtx(), user.CreateInput{
+			Email:   "user3@example.com",
+			Name:    "User Three",
+			IsAdmin: false,
+		})
+		beforeLen := len(auditor.recorded)
+		isActive := false
+		if _, err := svc.UpdateUser(adminCtx(), user.UpdateInput{
+			ID:     u3.ID,
+			Active: &isActive,
+		}); err != nil {
+			t.Fatalf("UpdateUser deactivation failed: %v", err)
+		}
+		got := auditor.recorded[beforeLen:]
+		if len(got) != 1 || got[0].action != "user.update" {
+			t.Fatalf("expected only user.update, got %+v", got)
 		}
 	})
 }

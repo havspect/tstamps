@@ -66,9 +66,35 @@ type Repository interface {
 	ReplaceMemberships(ctx context.Context, teamID uint, members []Membership) error
 }
 
+// ArchivedProject captures a project's pre-archive fields so team archive can
+// record per-project cascade audit events without importing internal/project.
+type ArchivedProject struct {
+	ID          uint
+	WorkspaceID uint
+	TeamID      uint
+	Name        string
+	Color       string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+// AuditFields returns a map matching project.Project.AuditFields for audit logging.
+func (p ArchivedProject) AuditFields(archivedAt *time.Time, updatedAt time.Time) map[string]any {
+	return map[string]any{
+		"id":           p.ID,
+		"workspace_id": p.WorkspaceID,
+		"team_id":      p.TeamID,
+		"name":         p.Name,
+		"color":        p.Color,
+		"created_at":   p.CreatedAt,
+		"updated_at":   updatedAt,
+		"archived_at":  archivedAt,
+	}
+}
+
 // ProjectArchiver defines cascading archive operations on team projects.
 type ProjectArchiver interface {
-	ArchiveProjectsByTeam(ctx context.Context, teamID uint, at time.Time) error
+	ArchiveProjectsByTeam(ctx context.Context, teamID uint, at time.Time) ([]ArchivedProject, error)
 }
 
 // UnitOfWork runs operations inside a transactional boundary.

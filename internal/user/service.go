@@ -177,10 +177,15 @@ func (s *Service) UpdateUser(ctx context.Context, in UpdateInput) (*User, error)
 			}
 		}
 
+		now := s.clock.Now()
+
 		// Handle deactivation cascades
+		const deactivationStopNote = "stopped on deactivation"
+		var stoppedEntry *StoppedEntry
 		if before.Active && !after.Active {
 			if s.timerStopper != nil {
-				if err := s.timerStopper.StopRunningTimer(txCtx, in.ID, "stopped on deactivation"); err != nil {
+				stoppedEntry, err = s.timerStopper.StopRunningTimer(txCtx, in.ID, now, deactivationStopNote)
+				if err != nil {
 					return err
 				}
 			}
@@ -192,7 +197,7 @@ func (s *Service) UpdateUser(ctx context.Context, in UpdateInput) (*User, error)
 			}
 		}
 
-		after.UpdatedAt = s.clock.Now()
+		after.UpdatedAt = now
 		if err := s.repo.Update(txCtx, &after); err != nil {
 			return err
 		}
@@ -202,6 +207,19 @@ func (s *Service) UpdateUser(ctx context.Context, in UpdateInput) (*User, error)
 			"after":  auditFields(&after),
 		}); err != nil {
 			return err
+		}
+
+		if stoppedEntry != nil {
+			afterNote := stoppedEntry.Note
+			if deactivationStopNote != "" {
+				afterNote = deactivationStopNote
+			}
+			if err := s.auditor.Record(txCtx, "entry.stop", "entry", stoppedEntry.ID, map[string]any{
+				"before": stoppedEntry.AuditFields(nil, stoppedEntry.Note, stoppedEntry.UpdatedAt),
+				"after":  stoppedEntry.AuditFields(&now, afterNote, now),
+			}); err != nil {
+				return err
+			}
 		}
 
 		result = &after

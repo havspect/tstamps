@@ -3,11 +3,9 @@ package httpapi
 import (
 	"context"
 	"net/http"
-	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/havspect/tstamps/internal/auth"
 	gormrepo "github.com/havspect/tstamps/internal/repository/gorm"
 )
 
@@ -172,15 +170,7 @@ func (s *Server) completeSignup(ctx context.Context, in *completeSignupInput) (*
 		return nil, internal(err)
 	}
 
-	cookie := &http.Cookie{
-		Name:     sessionCookie,
-		Value:    sess.Token,
-		Path:     "/",
-		MaxAge:   int(auth.SessionTTL / time.Second),
-		Expires:  sess.ExpiresAt.UTC(),
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-	}
+	cookie := buildSessionCookie(isHTTPSContext(ctx), sess.Token, sess.ExpiresAt)
 
 	out := &completeSignupOutput{
 		SetCookie: cookie.String(),

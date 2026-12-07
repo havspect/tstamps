@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"path"
 	"strings"
@@ -40,11 +41,33 @@ type shellData struct {
 	Bootstrap template.JS
 }
 
+func isLoopbackPeer(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = strings.Trim(r.RemoteAddr, "[]")
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func lastCSVValue(h string) string {
+	if h == "" {
+		return ""
+	}
+	parts := strings.Split(h, ",")
+	for i := len(parts) - 1; i >= 0; i-- {
+		if v := strings.TrimSpace(parts[i]); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 // requestOrigin is the scheme and host the browser used, so the canonical and
 // Open Graph URLs point at the server that answered.
 func requestOrigin(r *http.Request) string {
 	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+	if r.TLS != nil || (isLoopbackPeer(r) && strings.EqualFold(lastCSVValue(r.Header.Get("X-Forwarded-Proto")), "https")) {
 		scheme = "https"
 	}
 	return scheme + "://" + r.Host

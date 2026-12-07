@@ -19,6 +19,49 @@ const (
 	maxRequestBody      = 1 << 20
 )
 
+type httpsContextKey struct{}
+
+func withHTTPS(ctx context.Context, secure bool) context.Context {
+	return context.WithValue(ctx, httpsContextKey{}, secure)
+}
+
+func isHTTPSContext(ctx context.Context) bool {
+	secure, _ := ctx.Value(httpsContextKey{}).(bool)
+	return secure
+}
+
+func sessionCookieName(secure bool) string {
+	if secure {
+		return secureSessionCookie
+	}
+	return sessionCookie
+}
+
+func buildSessionCookie(secure bool, value string, expiresAt time.Time) *http.Cookie {
+	return &http.Cookie{
+		Name:     sessionCookieName(secure),
+		Value:    value,
+		Path:     "/",
+		MaxAge:   int(auth.SessionTTL / time.Second),
+		Expires:  expiresAt.UTC(),
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+	}
+}
+
+func clearSessionCookie(secure bool) *http.Cookie {
+	return &http.Cookie{
+		Name:     sessionCookieName(secure),
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+	}
+}
+
 type statusRecorder struct {
 	http.ResponseWriter
 	status int
@@ -58,25 +101,46 @@ func SecurityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-func clientIP(r *http.Request) string {
-	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-		if i := strings.Index(fwd, ","); i != -1 {
-			return strings.TrimSpace(fwd[:i])
-		}
-		return strings.TrimSpace(fwd)
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
+func peerHost(remoteAddr string) string {
+	host, _, err := net.SplitHostPort(remoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		return strings.Trim(remoteAddr, "[]")
 	}
 	return host
+}
+
+func isLoopbackPeer(r *http.Request) bool {
+	ip := net.ParseIP(peerHost(r.RemoteAddr))
+	return ip != nil && ip.IsLoopback()
+}
+
+func lastCSVValue(h string) string {
+	if h == "" {
+		return ""
+	}
+	parts := strings.Split(h, ",")
+	for i := len(parts) - 1; i >= 0; i-- {
+		if v := strings.TrimSpace(parts[i]); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func clientIP(r *http.Request) string {
+	if isLoopbackPeer(r) {
+		if hop := lastCSVValue(r.Header.Get("X-Forwarded-For")); hop != "" {
+			return hop
+		}
+	}
+	return peerHost(r.RemoteAddr)
 }
 
 func isHTTPS(r *http.Request) bool {
 	if r.TLS != nil {
 		return true
 	}
-	return strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	return isLoopbackPeer(r) && strings.EqualFold(lastCSVValue(r.Header.Get("X-Forwarded-Proto")), "https")
 }
 
 func origin(r *http.Request) string {
@@ -87,14 +151,11 @@ func origin(r *http.Request) string {
 }
 
 func sameOrigin(r *http.Request) bool {
-	target := origin(r)
-	if orig := r.Header.Get("Origin"); orig != "" {
-		return strings.EqualFold(orig, target)
+	orig := r.Header.Get("Origin")
+	if orig == "" {
+		return false
 	}
-	if ref := r.Header.Get("Referer"); ref != "" {
-		return strings.HasPrefix(ref, target+"/") || strings.EqualFold(ref, target)
-	}
-	return false
+	return strings.EqualFold(orig, origin(r))
 }
 
 func safeMethod(m string) bool {

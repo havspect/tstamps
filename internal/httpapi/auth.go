@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -114,15 +113,7 @@ func (s *Server) login(ctx context.Context, in *LoginInput) (*LoginOutput, error
 		return nil, internal(err)
 	}
 
-	cookie := &http.Cookie{
-		Name:     sessionCookie,
-		Value:    sess.Token,
-		Path:     "/",
-		MaxAge:   int(auth.SessionTTL / time.Second),
-		Expires:  sess.ExpiresAt.UTC(),
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-	}
+	cookie := buildSessionCookie(isHTTPSContext(ctx), sess.Token, sess.ExpiresAt)
 
 	return &LoginOutput{
 		SetCookie: cookie.String(),
@@ -144,15 +135,9 @@ func (s *Server) logout(ctx context.Context, _ *struct{}) (*LogoutOutput, error)
 		return nil, internal(err)
 	}
 
-	clearCookie := (&http.Cookie{
-		Name:     sessionCookie,
-		Value:    "",
-		Path:     "/",
-		MaxAge:   -1,
-		HttpOnly: true,
-	}).String()
-
-	return &LogoutOutput{SetCookie: clearCookie}, nil
+	return &LogoutOutput{
+		SetCookie: clearSessionCookie(isHTTPSContext(ctx)).String(),
+	}, nil
 }
 
 func (s *Server) me(ctx context.Context, _ *struct{}) (*MeOutput, error) {

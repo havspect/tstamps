@@ -359,3 +359,68 @@ func TestEntriesOneRunningIndex(t *testing.T) {
 		t.Fatalf("create new running entry after completing previous: %v", err)
 	}
 }
+
+func TestMigrateRecordsSchemaVersion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "schema.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if err := Migrate(db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	got, err := CurrentSchemaVersion(db)
+	if err != nil {
+		t.Fatalf("CurrentSchemaVersion: %v", err)
+	}
+	if got != SchemaVersion {
+		t.Fatalf("schema version = %d, want %d", got, SchemaVersion)
+	}
+
+	// Second boot is a no-op and preserves SchemaVersion.
+	if err := Migrate(db); err != nil {
+		t.Fatalf("second Migrate: %v", err)
+	}
+	got, err = CurrentSchemaVersion(db)
+	if err != nil {
+		t.Fatalf("CurrentSchemaVersion after second migrate: %v", err)
+	}
+	if got != SchemaVersion {
+		t.Fatalf("schema version after second migrate = %d, want %d", got, SchemaVersion)
+	}
+}
+
+func TestMigrateRefusesNewerDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "newer.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if err := Migrate(db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	if err := db.Exec("PRAGMA user_version = 999").Error; err != nil {
+		t.Fatalf("set newer user_version: %v", err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatalf("db.DB(): %v", err)
+	}
+	_ = sqlDB.Close()
+
+	db2, err := Open(path)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	err = Migrate(db2)
+	if err == nil || !strings.Contains(err.Error(), "newer") {
+		t.Fatalf("Migrate on newer DB = %v, want error containing 'newer'", err)
+	}
+	got, err := CurrentSchemaVersion(db2)
+	if err != nil {
+		t.Fatalf("CurrentSchemaVersion: %v", err)
+	}
+	if got != 999 {
+		t.Fatalf("newer DB user_version = %d, want 999 untouched", got)
+	}
+}
