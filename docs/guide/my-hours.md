@@ -10,7 +10,9 @@ The chart is one bar per bucket, stacked by project in the project's own color, 
 - **Week** — one bar per ISO week.
 - **Month** — one bar per calendar month.
 
-The **Range** preset picks the granularity that goes with it: this week and last week read as days, this month as weeks, this year as months. A custom range keeps whichever **Day | Week | Month** switch you set.
+An archived project has no color for a member or lead, so its bar is grey.
+
+The **Range** preset picks the granularity that goes with it: this week and last week read as days, this month and last month as weeks, this year as months. A custom range keeps whichever **Group by** switch you set, and shows **From**, **To** and an **Apply** button.
 
 Hover a bar for the per-project hours behind it, and click a project in the legend to hide it.
 

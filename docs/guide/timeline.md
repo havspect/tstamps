@@ -34,7 +34,7 @@ The default note is empty. Notes are free text; they are not parsed and never af
 
 ## The running entry
 
-A user has at most one running entry. Its block is marked as running and grows with the clock. Start a second one and the server answers `409` with the entry that is already running; the CLI and the web UI both say where it is.
+A user has at most one running entry. Its block is marked as running and grows with the clock. Start a second one and the server answers `409`: the web UI says a timer is already running and to stop it first, and the CLI prints `an entry is already running`.
 
 A running entry is retimed by stopping it, not by dragging. To backdate the start, edit it after stopping or change it in the [CLI](./cli.md) with `tstamps edit`.
 
@@ -50,4 +50,4 @@ Bare times typed in the CLI are read in the machine's zone, not the profile zone
 
 ## Deleting
 
-`Delete` removes an entry from the timeline and from every report total, but the row stays in the database with `deleted_at`. An admin can restore it under **Admin → Entries**. Nothing is hard-deleted.
+`Delete` removes an entry from the timeline and from every report total, but the row stays in the database with `deleted_at`. An admin can restore it under **Admin → Deleted entries**. Nothing is hard-deleted.

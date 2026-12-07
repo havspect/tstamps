@@ -14,17 +14,19 @@ Projects are rows, active first and biggest first within each group. Each column
 
 Click a project to unfold one line per person.
 
+Above the table, four figures summarise the range: total logged, people with hours, average per person and the busiest project with its share.
+
 The controls above the table:
 
-- **Day | Week | Month** — the bucket size.
-- **Range** — this week, last week, this month or a custom range. Choosing a preset also picks the matching granularity.
+- **Group by** — day, week or month.
+- **Range** — This week, Last week, This month, Last month, This year or Custom. Choosing a preset also picks the matching granularity.
 - **Team** — only shown when you can read more than one team.
 - **Download CSV** — the detail behind the table.
 
 ## What counts
 
 - Reports include hours on archived projects, labelled as archived.
-- Deleted entries are excluded. An admin can restore them under **Admin → Entries**.
+- Deleted entries are excluded. An admin can restore them under **Admin → Deleted entries**.
 - An entry that crosses local midnight is split into two rows at that midnight.
 - Hours are bucketed by the entry's own timezone, not the viewer's and not the user's profile zone.
 - A 12-hour entry crossing local midnight still sums to 12 hours across a DST change.
