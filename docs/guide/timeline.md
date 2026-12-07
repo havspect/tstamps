@@ -34,7 +34,7 @@ The default note is empty. Notes are free text; they are not parsed and never af
 
 ## The running entry
 
-A user has at most one running entry. Its block is marked as running and grows with the clock. Start a second one and the server answers `409`: the web UI says a timer is already running and to stop it first, and the CLI prints `an entry is already running`.
+A user has at most one running entry. Its block is marked as running and grows with the clock. Start a second one and the server answers `409 timer-already-running` with the entry that is already running: `tstamps start` names it (`already running since 09:00 on Plan`), and the web UI shows `an entry is already running`.
 
 A running entry is retimed by stopping it, not by dragging. To backdate the start, edit it after stopping or change it in the [CLI](./cli.md) with `tstamps edit`.
 

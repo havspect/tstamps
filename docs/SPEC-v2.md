@@ -145,7 +145,7 @@ Host-level operator routes (`/operator/*`) are outside the workspace OpenAPI doc
 
 ## Schema and compatibility
 
-Additive `AutoMigrate` fields only: `users.totp_secret`, `users.is_break_glass`; `workspaces_oidc`; `entries.client_id` with a per-user unique index. The tables for OAuth, server secrets and pending signups already exist: `oauth_clients`, `oauth_codes`, `oauth_access_tokens`, `oauth_refresh_tokens`, `oauth_device_codes`, `server_secrets` and `pending_signups`. The `--db` database also holds `operator`, `operator_audit`, `workspace_state`, `billing`, beside the workspace's tenant rows.
+Additive `AutoMigrate` fields only: `users.totp_secret`, `users.is_break_glass`; `workspaces_oidc`; `entries.client_id` with a per-user unique index. The tables for OAuth, server secrets and pending signups already exist: `o_auth_clients`, `o_auth_codes`, `o_auth_access_tokens`, `o_auth_refresh_tokens`, `o_auth_device_codes`, `server_secrets` and `pending_signups`. The `--db` database also holds `operator`, `operator_audit`, `workspace_state`, `billing`, beside the workspace's tenant rows.
 
 A suspended workspace still answers `/w/{slug}/healthz` with its state and schema version. An older binary refuses a newer database, as in v1; every slice is therefore a one-way upgrade and ships with the pre-upgrade backup noted in `docs/guide/backup-upgrade.md`.
 

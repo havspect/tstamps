@@ -174,7 +174,7 @@ Errors are RFC 9457 problem+json. The stable machine-readable code lives in the 
 
 The same `/healthz` handler answers at the root, outside the workspace prefix, and under `/w/{slug}`; it reports database reachability and the schema version.
 
-These routes answer at the root, before any workspace is selected. The five signup routes are Huma operations and appear in the per-workspace OpenAPI document; `GET /api/v1/workspace` is the only root API route that does not.
+These routes answer at the root, before any workspace is selected. The five signup routes are Huma operations and appear in the per-workspace OpenAPI document. `GET /api/v1/workspace`, the OAuth and device routes and `/mcp` are registered outside Huma, so they are not in that document.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -189,7 +189,7 @@ These routes answer at the root, before any workspace is selected. The five sign
 | GET | `/imprint` | operator-written imprint page, when `--legal-dir` is set |
 | GET | `/privacy` | operator-written privacy page, when `--legal-dir` is set |
 
-The signup routes exist only when self-service signup is configured; otherwise each answers `503 urn:tstamps:error:unavailable`. Sending is limited to five per hour per IP (`429 urn:tstamps:error:rate-limited`), because that step mails an arbitrary address. A token is single use and never expires; an unknown or used one is `404 urn:tstamps:error:invalid-token`. Both POSTs require a same-origin `Origin`. The address is lowercased before it is stored or sent. A mail failure is `502 urn:tstamps:error:email-failed` and leaves no usable link.
+The signup routes exist only when self-service signup is configured; otherwise `POST /signup` answers `503 urn:tstamps:error:unavailable`, the verify and complete routes answer `404 urn:tstamps:error:invalid-token` for an unknown token, and `validate-slug` still answers. Sending is limited to five per hour per IP (`429 urn:tstamps:error:rate-limited`), because that step mails an arbitrary address. A token is single use and never expires; an unknown or used one is `404 urn:tstamps:error:invalid-token`. Both POSTs require a same-origin `Origin`. The address is lowercased before it is stored or sent. A mail failure is `502 urn:tstamps:error:email-failed` and leaves no usable link.
 
 Authentication: `POST /auth/login` returns an opaque session token in an `HttpOnly`, `SameSite=Lax` cookie, 30-day fixed expiry, stored hashed. The cookie is named `__Host-tstamps_session` and marked `Secure` when the request arrives over TLS or with `X-Forwarded-Proto: https`; over plain http it is `tstamps_session` without `Secure`, because browsers reject the `__Host-` prefix there. Production therefore sits behind a TLS-terminating proxy, bound to localhost. Every other request may instead send `Authorization: Bearer ts_...`. Tokens are shown once at creation, stored as SHA-256, and act as the owning user. Login is rate limited per IP in memory. A user with `must_change_password` can authenticate but is confined to the three endpoints listed in the rules above.
 
